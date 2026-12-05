@@ -6,24 +6,34 @@ import "Model.js" as Model
 // Talks to the tailscale CLI. Every command goes in as an argv list, never
 // through a shell, so nothing a peer calls itself can become a command.
 //
-// Polling: a slow refresh keeps the bar icon honest while the panel is closed
-// (refreshIntervalSec, default 30s), and a fast one keeps link state and
-// traffic moving while the panel is open. Nothing else runs in the
-// background.
+// Polling: a slow, light refresh (`--peers=false`) keeps the bar icon honest
+// while the panel is closed (refreshIntervalSec, default 30s). The status
+// JSON grows with the tailnet, and the icon only needs this machine's own
+// state. While the panel is open, or the bar label counts machines, the full
+// status is read, every few seconds with the panel up.
 Item {
   id: root
   visible: false
 
   property var settings: ({})
   property bool panelOpen: false
+  // Set when something outside the panel needs the machine list too.
+  property bool peersWanted: false
 
+  readonly property bool fullWanted: panelOpen || peersWanted
   readonly property int idleInterval: {
     var s = Number(settings && settings.refreshIntervalSec)
     return Math.max(5, Math.min(3600, isFinite(s) && s > 0 ? s : 30)) * 1000
   }
 
   property bool installed: true
+  // This machine and the backend; replaced on every successful poll.
   property var status: Model.parseStatus("")
+  // The machine list, from the last full poll. Only reassigned when its
+  // content changed, so a poll that found nothing new rebuilds no rows.
+  property var peers: []
+  property bool peersLoaded: false
+  property string _peersSig: "[]"
   property var prefs: Model.parsePrefs("")
   property string lastError: ""
 
@@ -36,6 +46,8 @@ Item {
   property string actionStderr: ""
   property bool actionStderrDone: false
   property int actionExit: -1
+  property bool _statusFull: false
+  property bool _pendingFull: false
 
   // A switch flips the instant it is clicked; this holds the requested
   // state until the next status read confirms or undoes it.
@@ -45,7 +57,6 @@ Item {
   readonly property bool running: wantRunning === -1 ? status.running : wantRunning === 1
   readonly property bool needsLogin: status.needsLogin
   readonly property bool busy: actionProc.running
-  readonly property var peers: status.peers
   readonly property int onlineCount: {
     var n = 0
     for (var i = 0; i < peers.length; i++) if (peers[i].online) n++
@@ -57,8 +68,28 @@ Item {
   }
 
   function refresh() {
-    if (!statusProc.running) statusProc.running = true
+    if (!installed) { if (!whichProc.running) whichProc.running = true; return }
+    if (statusProc.running) {
+      // A light poll in flight can't answer a request for the machine list;
+      // run a full one as soon as it lands.
+      if (fullWanted && !_statusFull) _pendingFull = true
+    } else {
+      _statusFull = fullWanted
+      statusProc.command = _statusFull
+        ? ["tailscale", "status", "--json"]
+        : ["tailscale", "status", "--json", "--peers=false"]
+      statusProc.running = true
+      watchdog.restart()
+    }
     if (panelOpen && !prefsProc.running) prefsProc.running = true
+  }
+
+  function publishPeers(next) {
+    var sig = JSON.stringify(next)
+    peersLoaded = true
+    if (sig === _peersSig) return
+    _peersSig = sig
+    peers = next
   }
 
   function runAction(command) {
@@ -122,32 +153,75 @@ Item {
     lastError = actionExit === 0 ? "" : (actionStderr || ("tailscale exited with " + actionExit))
   }
 
+  onFullWantedChanged: if (fullWanted) refresh()
+
   Timer {
     interval: root.panelOpen ? 4000 : root.idleInterval
-    running: root.installed
+    running: true
     repeat: true
     triggeredOnStart: true
     onTriggered: root.refresh()
   }
 
-  onPanelOpenChanged: if (panelOpen) refresh()
+  // After a fresh boot the first poll usually lands before tailscaled has
+  // connected, which would leave the icon stale for a whole interval. Poll
+  // quickly until Tailscale is up, or give up after about 30 seconds.
+  Timer {
+    property int ticks: 0
+    interval: 2000
+    repeat: true
+    running: true
+    onTriggered: {
+      ticks++
+      if (root.status.running || root.status.needsLogin || !root.installed || ticks >= 15) { running = false; return }
+      root.refresh()
+    }
+  }
+
+  // tailscale can hang on a network that is coming and going, and a poll
+  // that never exits would stop every later one from starting. Reap it.
+  Timer {
+    id: watchdog
+    interval: 15000
+    onTriggered: if (statusProc.running) statusProc.running = false
+  }
+
+  // The daemon takes a moment to settle after a command.
+  Timer {
+    id: delayedRefresh
+    interval: 600
+    onTriggered: root.refresh()
+  }
+
+  Process {
+    id: whichProc
+    command: ["which", "tailscale"]
+    running: true
+    onExited: function(exitCode) {
+      root.installed = exitCode === 0
+      if (root.installed) root.refresh()
+    }
+  }
 
   Process {
     id: statusProc
-    command: ["tailscale", "status", "--json"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         var parsed = Model.parseStatus(text)
-        if (parsed.ok) {
-          root.status = parsed
-          root.wantRunning = -1
-        }
+        if (!parsed.ok) return
+        root.status = parsed
+        root.wantRunning = -1
+        if (root._statusFull) root.publishPeers(parsed.peers)
       }
     }
-    // A stopped daemon exits non-zero but still prints JSON; only a missing
-    // binary (exit 127 from the launcher) means "not installed".
-    onExited: function(exitCode) { if (exitCode === 127) root.installed = false }
+    onExited: {
+      watchdog.stop()
+      if (root._pendingFull) {
+        root._pendingFull = false
+        Qt.callLater(root.refresh)
+      }
+    }
   }
 
   Process {
@@ -181,6 +255,7 @@ Item {
       root.wantRunning = -1
       root.wantPrefs = ({})
       root.refresh()
+      delayedRefresh.restart()
     }
   }
 

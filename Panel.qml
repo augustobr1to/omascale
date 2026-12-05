@@ -41,11 +41,28 @@ Panel {
 
   readonly property var selectedPeer: cursor >= firstPeer && cursor < adminIndex ? ts.peers[cursor - firstPeer] : null
 
-  readonly property string barGlyph: ts.running ? "\u{F0318}" : "\u{F0319}"
+  // What the bar shows beside the icon, from the widget's `label` setting:
+  // this machine's name, the tailnet, how many machines are online, the
+  // plugin's own title, or nothing. A vertical bar has no room for text, and
+  // a stopped Tailscale has nothing to name.
+  readonly property string labelMode: String(setting("label", "Machine"))
+  readonly property string barLabel: {
+    if (vertical || labelMode === "Off") return ""
+    if (labelMode === "Title") return "Omascale"
+    if (!ts.running) return ""
+    if (labelMode === "Tailnet") return ts.status.tailnet
+    if (labelMode === "Online") return !ts.peersLoaded ? "" : strings.t("label.online")
+      .arg(Commons.I18n.formatNumber(ts.onlineCount)).arg(Commons.I18n.formatNumber(ts.peers.length))
+    return ts.status.selfName
+  }
+  readonly property bool vertical: bar ? bar.vertical : false
+  // The open-panel mark spans the label as well as the icon.
+  readonly property real openPanelIndicatorWidth: barLabel !== "" ? button.paintedContentWidth : 0
+
+  readonly property color barIconColor: ts.running ? barForeground : Qt.darker(barForeground, 1.55)
   readonly property string tooltip: !ts.installed ? strings.t("meta.missing")
     : ts.needsLogin ? strings.t("tooltip.login")
-    : ts.running ? strings.tn("summary.online", ts.peers.length)
-        .arg(Commons.I18n.formatNumber(ts.onlineCount)).arg(Commons.I18n.formatNumber(ts.peers.length))
+    : ts.running ? strings.t("tooltip.running").arg(ts.status.selfName).arg(ts.status.selfIp)
     : strings.t("tooltip.stopped")
 
   function moveCursor(dy) {
@@ -132,6 +149,7 @@ Panel {
     id: ts
     settings: omascale.settings
     panelOpen: omascale.opened
+    peersWanted: omascale.labelMode === "Online" && !omascale.vertical
     onStatusChanged: omascale.now = Date.now()
   }
 
@@ -147,13 +165,24 @@ Panel {
     function status(): string { return ts.status.backend || "unknown" }
   }
 
-  WidgetButton {
+  BarIconButton {
     id: button
     anchors.fill: parent
     bar: omascale.bar
-    text: omascale.barGlyph
-    dimmed: !ts.running
-    active: ts.needsLogin
+    iconComponent: Component {
+      Item {
+        OmascaleIcon {
+          x: (parent.width - width) / 2
+          y: (parent.height - height) / 2
+          iconSize: button.iconSize
+          color: omascale.barIconColor
+          badgeColor: omascale.urgent
+          connected: ts.running
+          warning: ts.needsLogin
+        }
+      }
+    }
+    labelText: omascale.barLabel
     tooltipText: omascale.tooltip
     onPressed: function(b) {
       if (b === Qt.RightButton) ts.toggleRunning()
@@ -218,12 +247,12 @@ Panel {
               : !ts.running ? strings.t("meta.stopped")
               : strings.t("meta.running").arg(ts.status.selfIp).arg(ts.status.tailnet)
             iconComponent: Component {
-              Text {
-                textFormat: Text.PlainText
-                text: "\u{F0582}"
+              OmascaleIcon {
+                iconSize: Style.font.display
                 color: omascale.foreground
-                font.family: omascale.fontFamily
-                font.pixelSize: Style.font.display
+                badgeColor: omascale.urgent
+                connected: ts.running
+                warning: ts.needsLogin
               }
             }
             trailingControl: Component {
@@ -299,7 +328,7 @@ Panel {
             visible: ts.running && ts.peers.length === 0
             width: parent.width
             textFormat: Text.PlainText
-            text: strings.t("machines.empty")
+            text: ts.peersLoaded ? strings.t("machines.empty") : strings.t("machines.loading")
             color: omascale.dim
             font.family: omascale.fontFamily
             font.pixelSize: Style.font.bodySmall

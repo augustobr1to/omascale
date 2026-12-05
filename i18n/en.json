@@ -1,10 +1,6 @@
 {
   "tooltip.stopped": "Tailscale is off",
   "tooltip.login": "Tailscale needs you to log in",
-  "summary.online": {
-    "one": "%1 of %2 machine online",
-    "other": "%1 of %2 machines online"
-  },
   "meta.running": "%1 on %2",
   "meta.stopped": "Disconnected",
   "meta.login": "Logged out. Use the switch to log in.",
@@ -52,5 +48,8 @@
   "action.ssh": "SSH in a terminal (s)",
   "action.copy": "Copy IP (c)",
   "admin": "Open the admin console (a)",
-  "hint": "Enter ping · s SSH · c copy IP · t on/off · r refresh"
+  "hint": "Enter ping · s SSH · c copy IP · t on/off · r refresh",
+  "tooltip.running": "Tailscale: %1 · %2",
+  "label.online": "%1/%2",
+  "machines.loading": "Loading machines…"
 }

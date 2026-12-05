@@ -2,20 +2,41 @@
   "schemaVersion": 1,
   "id": "augustobr1to.omascale",
   "name": "Omascale",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "augustobr1to",
   "license": "MIT",
   "description": "Tailscale in the Omarchy bar: on/off, daemon preferences, and how each machine is reached (direct or relayed), with ping, SSH and copy.",
-  "kinds": ["bar-widget"],
-  "entryPoints": { "barWidget": "Panel.qml" },
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
   "barWidget": {
     "displayName": "Omascale",
     "description": "Tailscale status, preferences, link quality, ping and SSH to your machines.",
     "category": "Network",
     "allowMultiple": false,
     "defaultSection": "right",
-    "defaults": { "refreshIntervalSec": 30 },
+    "defaults": {
+      "refreshIntervalSec": 30,
+      "label": "Machine"
+    },
     "schema": [
+      {
+        "key": "label",
+        "type": "enum",
+        "label": "Bar label",
+        "options": [
+          "Machine",
+          "Tailnet",
+          "Online",
+          "Title",
+          "Off"
+        ],
+        "defaultValue": "Machine",
+        "description": "Text beside the icon: this machine's name, the tailnet, machines online, the plugin title, or none."
+      },
       {
         "key": "refreshIntervalSec",
         "type": "integer",

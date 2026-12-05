@@ -2,7 +2,8 @@
 
 Tailscale in the [Omarchy](https://omarchy.org) bar, focused on how each machine is reached.
 
-- **Bar icon**: shows whether Tailscale is up and dims when it's off. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
+- **Bar icon**: a three-machine mesh, drawn natively in the theme color. The links drop away and it dims when Tailscale is off, and it gets a badge when the device needs logging in. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
+- **Bar label**: text beside the icon, hidden on a vertical bar. It shows this machine's name by default.
 - **On/off switch**: logs you in through your browser when the device needs authorizing.
 - **Preferences**: accept routes, use tailnet DNS and shields up, applied with `tailscale set`.
 - **Machines**: each one shows how traffic gets there right now (direct with the endpoint, relayed through a DERP region or through a peer, or idle), the traffic so far, and when an offline machine was last seen. Direct machines sort first.
@@ -36,7 +37,14 @@ Requires the `tailscale` CLI, with your user set as operator so it can run witho
 
 ## Settings
 
-`refreshIntervalSec` (default 30) sets how often status is read while the panel is closed. While it's open, status refreshes every 4 seconds.
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `label` | `Machine` | Text beside the bar icon: `Machine` (this machine's name), `Tailnet`, `Online` (for example 3/5), `Title` (Omascale) or `Off`. |
+| `refreshIntervalSec` | `30` | How often status is read while the panel is closed. |
+
+While the panel is closed, only this machine's own state is read (`tailscale status --json --peers=false`). While it's open, the full status refreshes every 4 seconds.
+
+What's planned is in [TODO.md](TODO.md).
 
 ## Safety
 

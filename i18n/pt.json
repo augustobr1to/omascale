@@ -1,10 +1,6 @@
 {
   "tooltip.stopped": "Tailscale está desligado",
   "tooltip.login": "Tailscale precisa que você faça login",
-  "summary.online": {
-    "one": "%1 de %2 máquina online",
-    "other": "%1 de %2 máquinas online"
-  },
   "meta.running": "%1 em %2",
   "meta.stopped": "Desconectado",
   "meta.login": "Sem login. Use o botão para entrar.",
@@ -50,5 +46,7 @@
   "action.ssh": "SSH num terminal (s)",
   "action.copy": "Copiar IP (c)",
   "admin": "Abrir o painel de administração (a)",
-  "hint": "Enter ping · s SSH · c copiar IP · t liga/desliga · r atualizar"
+  "hint": "Enter ping · s SSH · c copiar IP · t liga/desliga · r atualizar",
+  "tooltip.running": "Tailscale: %1 · %2",
+  "machines.loading": "Carregando máquinas…"
 }
