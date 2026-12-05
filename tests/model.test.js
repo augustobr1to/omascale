@@ -13,7 +13,7 @@ const M = sandbox.module.exports
 
 const peer = (over) => Object.assign({
   ID: "n1", HostName: "box", DNSName: "box.tail.ts.net.", OS: "linux",
-  TailscaleIPs: ["100.100.1.2", "fd7a::2"], Online: true, Active: true,
+  TailscaleIPs: ["100.64.0.2", "fd7a::2"], Online: true, Active: true,
   CurAddr: "203.0.113.4:41641", Relay: "sao", PeerRelay: "",
   RxBytes: 936, TxBytes: 1368, LastSeen: "0001-01-01T00:00:00Z"
 }, over)
@@ -33,7 +33,7 @@ test("status parses, sorts direct before offline, and caps peers", () => {
   assert.equal(s.ok, true)
   assert.equal(s.running, true)
   assert.equal(s.selfName, "me")
-  assert.equal(s.selfIp, "100.100.1.2")
+  assert.equal(s.selfIp, "100.64.0.2")
   assert.equal(s.peers.length, 500)
   assert.equal(s.peers[0].link, "direct")
   assert.deepEqual([...s.health], ["warn"])
@@ -71,7 +71,7 @@ test("host validation rejects option and shell shapes", () => {
 test("ssh and ping commands are argv lists", () => {
   const p = M.parsePeer(peer())
   assert.deepEqual([...M.sshCommand(p)], ["omarchy-launch-tui", "--title=ssh box.tail.ts.net", "ssh", "--", "box.tail.ts.net"])
-  assert.deepEqual([...M.pingCommand(p)].slice(-1), ["100.100.1.2"])
+  assert.deepEqual([...M.pingCommand(p)].slice(-1), ["100.64.0.2"])
 })
 
 test("gliff is offered only on Omarchy machines", () => {
@@ -88,12 +88,12 @@ test("gliff is offered only on Omarchy machines", () => {
 
 test("ping takes the last reply", () => {
   const out = [
-    "pong from box (100.100.1.2) via DERP(sao) in 18ms",
-    "pong from box (100.100.1.2) via 203.0.113.4:41641 in 12ms"
+    "pong from box (100.64.0.2) via DERP(sao) in 18ms",
+    "pong from box (100.64.0.2) via 203.0.113.4:41641 in 12ms"
   ].join("\n")
   const r = M.parsePing(out)
   assert.equal(r.ok, true); assert.equal(r.ms, 12); assert.equal(r.direct, true)
-  const derp = M.parsePing("pong from box (100.100.1.2) via DERP(sao) in 18ms")
+  const derp = M.parsePing("pong from box (100.64.0.2) via DERP(sao) in 18ms")
   assert.equal(derp.direct, false); assert.equal(derp.via, "sao")
   assert.equal(M.parsePing("ping \"100.1.1.1\" timed out").ok, false)
 })
