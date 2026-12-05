@@ -90,14 +90,51 @@ function looksLikeOmarchy(raw) {
   return /omarchy/i.test(str(raw && raw.HostName)) || /omarchy/i.test(peerName(raw))
 }
 
+// An address with a prefix length, as routes are written.
+function safeCidr(value) {
+  var parts = str(value, 64).split("/")
+  if (parts.length !== 2 || !/^\d{1,3}$/.test(parts[1])) return ""
+  var ip = safeIp(parts[0])
+  return ip === "" ? "" : ip + "/" + parts[1]
+}
+
+// Tags as the admin console writes them, without the "tag:" prefix.
+function parseTags(raw) {
+  var tags = []
+  var list = Array.isArray(raw) ? raw : []
+  for (var i = 0; i < list.length && tags.length < 8; i++) {
+    var tag = str(list[i], 64).replace(/^tag:/, "")
+    if (/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(tag)) tags.push(tag)
+  }
+  return tags
+}
+
+// The subnets a machine routes for the tailnet: what it is allowed to carry
+// beyond its own addresses. The catch-all routes mean "exit node" and are
+// reported apart.
+function parseRoutes(raw) {
+  var routes = []
+  var list = raw && Array.isArray(raw.PrimaryRoutes) ? raw.PrimaryRoutes
+    : raw && Array.isArray(raw.AllowedIPs) ? raw.AllowedIPs : []
+  for (var i = 0; i < list.length && routes.length < 8; i++) {
+    var cidr = safeCidr(list[i])
+    if (cidr === "" || /\/(32|128)$/.test(cidr) || cidr === "0.0.0.0/0" || cidr === "::/0") continue
+    if (routes.indexOf(cidr) === -1) routes.push(cidr)
+  }
+  return routes
+}
+
 function parsePeer(raw) {
   var ips = raw && Array.isArray(raw.TailscaleIPs) ? raw.TailscaleIPs : []
-  var ip = ""
+  var ip = "", ip6 = ""
   for (var i = 0; i < ips.length && i < 4; i++) {
     var candidate = safeIp(ips[i])
-    if (candidate !== "" && candidate.indexOf(":") === -1) { ip = candidate; break }
-    if (candidate !== "" && ip === "") ip = candidate
+    if (candidate === "") continue
+    if (candidate.indexOf(":") === -1) { if (ip === "") ip = candidate }
+    else if (ip6 === "") ip6 = candidate
   }
+  // A machine with no IPv4 is still reachable, pinged and copied by its IPv6.
+  if (ip === "") { ip = ip6; ip6 = "" }
   var dns = stripDot(raw && raw.DNSName)
   return {
     id: str(raw && raw.ID, 64),
@@ -105,6 +142,13 @@ function parsePeer(raw) {
     dns: dns,
     host: safeHost(dns) || safeHost(raw && raw.HostName),
     ip: ip,
+    ip6: ip6,
+    userId: str(raw && raw.UserID, 32),
+    owner: "",
+    tags: parseTags(raw && raw.Tags),
+    routes: parseRoutes(raw),
+    exitNodeOption: !!raw && raw.ExitNodeOption === true,
+    created: parseTime(raw && raw.Created),
     os: osKind(raw && raw.OS),
     online: raw && raw.Online === true,
     link: linkKind(raw),
@@ -133,7 +177,7 @@ function comparePeers(a, b) {
 function emptyStatus() {
   return {
     ok: false, backend: "", running: false, needsLogin: false, authUrl: "",
-    selfName: "", selfIp: "", selfKeyExpiry: 0, selfExpired: false, tailnet: "", health: [], peers: []
+    selfName: "", selfIp: "", selfRelay: "", selfKeyExpiry: 0, selfExpired: false, tailnet: "", health: [], peers: []
   }
 }
 
@@ -154,6 +198,7 @@ function parseStatus(text) {
     out.selfName = peerName(data.Self)
     var self = parsePeer(data.Self)
     out.selfIp = self.ip
+    out.selfRelay = self.relay
     out.selfKeyExpiry = self.keyExpiry
     out.selfExpired = self.expired
   }
@@ -170,6 +215,12 @@ function parseStatus(text) {
   for (var key in map) {
     if (peers.length >= MAX_PEERS) break
     if (map[key] && typeof map[key] === "object") peers.push(parsePeer(map[key]))
+  }
+  // Who each machine belongs to, from the status's own user table.
+  var users = data.User && typeof data.User === "object" ? data.User : {}
+  for (var p = 0; p < peers.length; p++) {
+    var user = users[peers[p].userId]
+    if (user && typeof user === "object") peers[p].owner = str(user.LoginName || user.DisplayName, 80)
   }
   peers.sort(comparePeers)
   out.peers = peers
@@ -358,6 +409,42 @@ function filterPeers(peers, query, limit) {
   return { shown: shown, hidden: hidden }
 }
 
+// What can be copied about a machine, most wanted first.
+function copyOptions(peer) {
+  var options = []
+  if (!peer) return options
+  if (peer.ip) options.push({ kind: "ipv4", value: peer.ip })
+  if (peer.ip6) options.push({ kind: "ipv6", value: peer.ip6 })
+  if (peer.name && peer.name !== "?") options.push({ kind: "name", value: peer.name })
+  if (peer.dns) options.push({ kind: "dns", value: peer.dns })
+  // A machine with only an IPv6 address carries it in `ip`.
+  if (options.length > 0 && options[0].value.indexOf(":") !== -1) options[0].kind = "ipv6"
+  return options
+}
+
+// `tailscale netcheck --format=json`: how this machine reaches the outside,
+// which is what decides whether its links can be direct.
+function parseNetcheck(text) {
+  var out = { ok: false, udp: false, ipv4: false, ipv6: false, hardNat: false, portMapping: [], relayMs: -1, captive: false }
+  var data
+  try { data = JSON.parse(String(text || "")) } catch (e) { return out }
+  if (!data || typeof data !== "object") return out
+  out.ok = true
+  out.udp = data.UDP === true
+  out.ipv4 = data.IPv4 === true
+  out.ipv6 = data.IPv6 === true
+  // A NAT that maps each destination differently defeats hole punching.
+  out.hardNat = data.MappingVariesByDestIP === true
+  if (data.UPnP === true) out.portMapping.push("UPnP")
+  if (data.PMP === true) out.portMapping.push("NAT-PMP")
+  if (data.PCP === true) out.portMapping.push("PCP")
+  out.captive = data.CaptivePortal === true
+  var latency = data.RegionLatency && typeof data.RegionLatency === "object" ? data.RegionLatency[String(data.PreferredDERP)] : undefined
+  var ns = Number(latency)
+  if (isFinite(ns) && ns > 0) out.relayMs = Math.round(ns / 1e6)
+  return out
+}
+
 // tailscaled refuses changes from a user who isn't root or its operator.
 function permissionDenied(stderr) {
   return /access denied|permission denied|must be root|use 'sudo tailscale/i.test(String(stderr || ""))
@@ -375,25 +462,32 @@ function operatorCommand(user) {
 function demo(kind) {
   function machine(id, name, os, ip, over) {
     var m = {
-      ID: id, HostName: name, DNSName: name + ".example.ts.net.", OS: os,
-      TailscaleIPs: [ip], Online: true, Active: false, CurAddr: "", Relay: "fra",
+      ID: id, HostName: name, DNSName: name + ".example.ts.net.", OS: os, UserID: 1,
+      Created: "2026-03-14T09:00:00Z",
+      TailscaleIPs: [ip, "fd7a:115c:a1e0::" + ip.split(".").pop()], Online: true, Active: false, CurAddr: "", Relay: "fra",
       PeerRelay: "", RxBytes: 0, TxBytes: 0, LastSeen: "0001-01-01T00:00:00Z"
     }
     for (var k in over) m[k] = over[k]
     return m
   }
   var self = machine("d0", "omarchy", "linux", "100.64.0.1", {})
-  var status = { BackendState: "Running", Self: self, CurrentTailnet: { Name: "example.ts.net" }, Health: [], Peer: {} }
+  self.Relay = "fra"
+  var status = {
+    BackendState: "Running", Self: self, CurrentTailnet: { Name: "example.ts.net" }, Health: [], Peer: {},
+    User: { "1": { LoginName: "ada@example.com" } }
+  }
   if (kind === "off") status.BackendState = "Stopped"
   else if (kind === "login") { status.BackendState = "NeedsLogin"; status.AuthURL = "https://login.tailscale.com/a/demo" }
   else {
     status.Peer = {
       a: machine("d1", "omarchy-studio", "linux", "100.64.0.2", { Active: true, CurAddr: "203.0.113.20:41641", RxBytes: 48318382, TxBytes: 2516582 }),
-      b: machine("d2", "nas", "linux", "100.64.0.3", { Active: true, RxBytes: 913408, TxBytes: 120832, sshHostKeys: ["ssh-ed25519 AAAA"] }),
+      b: machine("d2", "nas", "linux", "100.64.0.3", { Active: true, RxBytes: 913408, TxBytes: 120832, sshHostKeys: ["ssh-ed25519 AAAA"], Tags: ["tag:server", "tag:backup"], PrimaryRoutes: ["192.168.50.0/24"], ExitNodeOption: true }),
       c: machine("d3", "macbook", "macOS", "100.64.0.4", { KeyExpiry: new Date(Date.now() + 5.5 * 86400e3).toISOString() }),
       d: machine("d4", "pixel", "android", "100.64.0.5", { Online: false, LastSeen: new Date(Date.now() - 3 * 3600e3).toISOString() })
     }
   }
+  // This machine's own key about to lapse.
+  if (kind === "expiring") self.KeyExpiry = new Date(Date.now() + 3.5 * 86400e3).toISOString()
   if (kind === "large") {
     // A big tailnet, for the search field and the row cap.
     for (var i = 0; i < 120; i++) {
@@ -403,6 +497,10 @@ function demo(kind) {
   return {
     status: JSON.stringify(status),
     prefs: JSON.stringify({ RouteAll: true, CorpDNS: true, ShieldsUp: false }),
+    netcheck: JSON.stringify({
+      UDP: true, IPv4: true, IPv6: false, MappingVariesByDestIP: false, UPnP: true, PMP: false, PCP: false,
+      PreferredDERP: 4, RegionLatency: { "4": 23400000 }, CaptivePortal: false
+    }),
     pings: kind === "off" || kind === "login" ? {} : {
       d1: { ok: true, ms: 11, direct: true, via: "203.0.113.20:41641" },
       d2: { ok: true, ms: 64, direct: false, via: "fra" }
@@ -418,7 +516,8 @@ if (typeof module !== "undefined") {
     setCommand: setCommand, parsePing: parsePing, formatBytes: formatBytes,
     age: age, sshCommand: sshCommand, gliffCommand: gliffCommand, safeUser: safeUser,
     parseMarks: parseMarks, toggleMark: toggleMark, offersGliff: offersGliff,
-    sortByLatency: sortByLatency, keyStatus: keyStatus,
+    sortByLatency: sortByLatency, keyStatus: keyStatus, copyOptions: copyOptions,
+    parseNetcheck: parseNetcheck, parseRoutes: parseRoutes, parseTags: parseTags,
     filterPeers: filterPeers, permissionDenied: permissionDenied, operatorCommand: operatorCommand, demo: demo, pingCommand: pingCommand
   }
 }

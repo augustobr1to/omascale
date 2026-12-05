@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- The bar icon gets its badge when this machine's key is about to expire, and the tooltip says so.
+- Copy chooser: `c` or the copy button offers IPv4, IPv6, name and DNS name. Pick with a click, a digit, or the arrows and Enter.
+- Details: `i` or the chevron shows a machine's DNS name, IPv6, owner, tags, routes, exit-node offer, SSH kind, date added and key expiry.
+- Network: a section with what `tailscale netcheck` finds (UDP, NAT type, port mapping, IPv6, nearest relay and its latency). `n` runs it again.
+- New commands: `details`, `copy` and `netcheck`.
+
 ## 1.1.0
 
 - Ping all: a header button or `Shift+P` measures every online machine, four at a time, then orders the list fastest first.

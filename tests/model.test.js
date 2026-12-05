@@ -193,3 +193,51 @@ test("demo data covers each state and never uses real addresses", () => {
   for (const p of on.peers) assert.match(p.ip, /^100\.64\./)
   assert.equal(M.parsePrefs(M.demo("connected").prefs).acceptRoutes, true)
 })
+
+test("details: owner, tags, routes and both addresses", () => {
+  const s = M.parseStatus(JSON.stringify({
+    BackendState: "Running", Self: peer({ Relay: "sao" }),
+    User: { "7": { LoginName: "ada@example.com" } },
+    Peer: { a: peer({
+      UserID: 7, Tags: ["tag:server", "tag:<b>", 5], ExitNodeOption: true,
+      TailscaleIPs: ["fd7a::2", "100.64.0.2"],
+      AllowedIPs: ["100.64.0.2/32", "fd7a::2/128", "192.168.1.0/24", "0.0.0.0/0", "::/0", "10.0.0.0/8; rm"]
+    }) }
+  }))
+  const p = s.peers[0]
+  assert.equal(s.selfRelay, "sao")
+  assert.equal(p.owner, "ada@example.com")
+  assert.deepEqual([...p.tags], ["server", "5"])
+  assert.deepEqual([...p.routes], ["192.168.1.0/24"])
+  assert.equal(p.exitNodeOption, true)
+  assert.equal(p.ip, "100.64.0.2")
+  assert.equal(p.ip6, "fd7a::2")
+})
+
+test("copy options list what the machine has, IPv4 first", () => {
+  const p = M.parsePeer(peer())
+  assert.deepEqual([...M.copyOptions(p)].map((o) => o.kind), ["ipv4", "ipv6", "name", "dns"])
+  assert.equal(M.copyOptions(p)[3].value, "box.tail.ts.net")
+  const v6only = M.parsePeer(peer({ TailscaleIPs: ["fd7a::9"] }))
+  assert.deepEqual([...M.copyOptions(v6only)].map((o) => o.kind), ["ipv6", "name", "dns"])
+  assert.equal(M.copyOptions(null).length, 0)
+})
+
+test("netcheck reads what decides direct links", () => {
+  const n = M.parseNetcheck(JSON.stringify({
+    UDP: true, IPv4: true, IPv6: false, MappingVariesByDestIP: true, UPnP: true, PMP: false, PCP: true,
+    PreferredDERP: 11, RegionLatency: { "11": 106068144, "1": 171479517 }, CaptivePortal: false
+  }))
+  assert.equal(n.ok, true)
+  assert.equal(n.udp, true)
+  assert.equal(n.hardNat, true)
+  assert.deepEqual([...n.portMapping], ["UPnP", "PCP"])
+  assert.equal(n.relayMs, 106)
+  assert.equal(M.parseNetcheck("nope").ok, false)
+  assert.equal(M.parseNetcheck("{}").relayMs, -1)
+})
+
+test("the expiring demo puts this machine's key inside the warning window", () => {
+  const s = M.parseStatus(M.demo("expiring").status)
+  assert.equal(M.keyStatus(s.selfKeyExpiry, s.selfExpired, Date.now()).state, "soon")
+})

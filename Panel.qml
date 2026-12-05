@@ -14,8 +14,8 @@ import "Model.js" as Model
 // preferences.
 //
 // Keyboard: j/k or arrows move, Enter activates, p ping, P ping all, s SSH,
-// g Gliff, m mark for Gliff, c copy IP, / search, t on/off, r refresh,
-// a admin console, Esc closes.
+// g Gliff, m mark for Gliff, c copy (then a digit or Enter), i details,
+// n network check, / search, t on/off, r refresh, a admin console, Esc closes.
 Panel {
   id: omascale
   moduleName: "augustobr1to.omascale"
@@ -53,6 +53,11 @@ Panel {
   readonly property var orderedPeers: !ts.running ? []
     : latencySorted ? Model.sortByLatency(ts.peers, ts.pings) : ts.peers
   readonly property var filtered: Model.filterPeers(orderedPeers, query, 40)
+  // The machine whose copy chooser is open, and the chip the cursor is on.
+  property string copyFor: ""
+  property int copyIndex: 0
+  // The machine showing its details.
+  property string detailsFor: ""
   // Machines marked by hand as running Gliff (the `gliffHosts` setting).
   readonly property var marks: Model.parseMarks(setting("gliffHosts", ""))
   // This machine's own key, checked against the clock of the last poll.
@@ -60,8 +65,8 @@ Panel {
   readonly property var shownPeers: filtered.shown
   readonly property bool searchable: ts.running && ts.peers.length > 8
   readonly property int peerCount: shownPeers.length
-  // Canned data instead of the real tailnet: "connected", "off", "login" or
-  // "large".
+  // Canned data instead of the real tailnet: "connected", "off", "login",
+  // "large" or "expiring".
   property string demoState: ""
   readonly property int firstPref: firstPeer + peerCount
   readonly property int lastIndex: firstPref + prefs.length - 1
@@ -90,8 +95,13 @@ Panel {
   readonly property real openPanelIndicatorWidth: barLabel !== "" ? button.paintedContentWidth : 0
 
   readonly property color barIconColor: ts.running ? barForeground : Qt.darker(barForeground, 1.55)
+  // The badge on the icon: the device needs logging in, or its key is about
+  // to lapse, which ends the same way.
+  readonly property bool keyWarning: ts.installed && selfKey.state !== "ok"
+  readonly property bool iconWarning: ts.needsLogin || keyWarning
   readonly property string tooltip: !ts.installed ? strings.t("meta.missing")
     : ts.needsLogin ? strings.t("tooltip.login")
+    : keyWarning ? strings.t("key.self").arg(keyText(selfKey))
     : ts.running ? strings.t("tooltip.running").arg(ts.status.selfName).arg(ts.status.selfIp)
     : strings.t("tooltip.stopped")
   readonly property string powerHint: ts.needsLogin ? strings.t("power.login") : ts.running ? strings.t("power.off") : strings.t("power.on")
@@ -101,7 +111,43 @@ Panel {
     cursor = index
   }
 
+  function peerById(id) {
+    for (var i = 0; i < ts.peers.length; i++) if (ts.peers[i].id === id) return ts.peers[i]
+    return null
+  }
+
+  // The copy chooser: c opens it on the selected machine, left and right
+  // move, Enter or a digit copies, Esc or c puts it away.
+  function toggleCopy(peer) {
+    if (!peer) return
+    copyFor = copyFor === peer.id ? "" : peer.id
+    copyIndex = 0
+  }
+
+  function copyChoice(index) {
+    var options = Model.copyOptions(peerById(copyFor))
+    if (index < 0 || index >= options.length) return
+    ts.copy(options[index].value)
+    copyFor = ""
+  }
+
+  function toggleDetails(peer) {
+    if (peer) detailsFor = detailsFor === peer.id ? "" : peer.id
+  }
+
+  function dateText(ms) {
+    return ms ? new Date(ms).toLocaleDateString(Qt.locale(Commons.I18n.formatLocale), Locale.ShortFormat) : ""
+  }
+
   function moveCursor(dx, dy) {
+    if (copyFor !== "") {
+      if (dx !== 0) {
+        var count = Model.copyOptions(peerById(copyFor)).length
+        copyIndex = Math.max(0, Math.min(count - 1, copyIndex + dx))
+        return
+      }
+      copyFor = ""
+    }
     if (!cursorActive) { cursorActive = true; return }
     // The hero buttons and the tiles sit side by side, so left and right
     // step through them too.
@@ -109,6 +155,7 @@ Panel {
   }
 
   function activate() {
+    if (copyFor !== "") { copyChoice(copyIndex); return }
     if (cursor === adminIndex) ts.openAdmin()
     else if (cursor === sweepIndex) ts.pingAll(ts.peers)
     else if (cursor === powerIndex) ts.toggleRunning()
@@ -220,6 +267,7 @@ Panel {
     cursorActive = false
     cursor = powerIndex
     latencySorted = false
+    copyFor = ""
     if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   } else if (panel.loadedContent) {
@@ -228,6 +276,8 @@ Panel {
     panel.loadedContent.search.text = ""
   }
   onLastIndexChanged: if (cursor > lastIndex) cursor = lastIndex
+  // The chooser belongs to the machine under the cursor.
+  onCursorChanged: if (copyFor !== "" && (!selectedPeer || selectedPeer.id !== copyFor)) copyFor = ""
 
   Service {
     id: ts
@@ -255,9 +305,9 @@ Panel {
       if (value !== "true" && value !== "false") return "value must be true or false"
       return ts.setPref(name, value === "true") ? "ok" : "refused"
     }
-    // demo connected|off|login|large shows canned data; demo "" goes back to real.
+    // demo connected|off|login|large|expiring shows canned data; demo "" goes back to real.
     function demo(kind: string): string {
-      omascale.demoState = ["connected", "off", "login", "large"].indexOf(kind) !== -1 ? kind : ""
+      omascale.demoState = ["connected", "off", "login", "large", "expiring"].indexOf(kind) !== -1 ? kind : ""
       return omascale.demoState || "real"
     }
     // Filter the machine list, as typing in the search field does.
@@ -279,6 +329,26 @@ Panel {
       }
       return "unknown"
     }
+    // Show or hide a machine's details, by name.
+    function details(name: string): string {
+      for (var i = 0; i < ts.peers.length; i++) {
+        if (ts.peers[i].name === name) { omascale.toggleDetails(ts.peers[i]); return omascale.detailsFor !== "" ? "shown" : "hidden" }
+      }
+      return "unknown"
+    }
+    // copy <machine> <ipv4|ipv6|name|dns>
+    function copy(name: string, what: string): string {
+      for (var i = 0; i < ts.peers.length; i++) {
+        if (ts.peers[i].name !== name) continue
+        var options = Model.copyOptions(ts.peers[i])
+        for (var o = 0; o < options.length; o++) {
+          if (options[o].kind === what) return ts.copy(options[o].value) ? "ok" : "nothing to copy"
+        }
+        return "this machine has no " + what
+      }
+      return "unknown"
+    }
+    function netcheck(): string { ts.runNetcheck(true); return "ok" }
     function pingAll(): string { ts.pingAll(ts.peers); return ts.sweeping ? "ok" : "nothing to ping" }
     function ping(name: string): string {
       for (var i = 0; i < ts.peers.length; i++) {
@@ -301,7 +371,7 @@ Panel {
           color: omascale.barIconColor
           badgeColor: omascale.urgent
           connected: ts.running
-          warning: ts.needsLogin
+          warning: omascale.iconWarning
         }
       }
     }
@@ -333,11 +403,12 @@ Panel {
       implicitHeight: column.implicitHeight
       onMoveRequested: function(dx, dy) { omascale.moveCursor(dx, dy) }
       onActivateRequested: { if (!omascale.cursorActive) omascale.cursorActive = true; else omascale.activate() }
-      onCloseRequested: omascale.close()
+      onCloseRequested: { if (omascale.copyFor !== "") omascale.copyFor = ""; else omascale.close() }
       onTabRequested: function(direction) { omascale.switchPanel(direction) }
       onTextKey: function(t) {
         // Shift+P sweeps the tailnet; plain p pings the selected machine.
         if (t === "P") { ts.pingAll(ts.peers); return }
+        if (omascale.copyFor !== "" && /^[1-9]$/.test(t)) { omascale.copyChoice(parseInt(t, 10) - 1); return }
         var k = t.toLowerCase()
         if (k === "t") ts.toggleRunning()
         else if (k === "r") ts.refresh()
@@ -346,7 +417,9 @@ Panel {
         else if (k === "s") omascale.sshTo(omascale.selectedPeer)
         else if (k === "g") omascale.gliffTo(omascale.selectedPeer)
         else if (k === "m") omascale.toggleMark(omascale.selectedPeer)
-        else if (k === "c" && omascale.selectedPeer) ts.copy(omascale.selectedPeer.ip)
+        else if (k === "c") omascale.toggleCopy(omascale.selectedPeer)
+        else if (k === "i") omascale.toggleDetails(omascale.selectedPeer)
+        else if (k === "n") ts.runNetcheck(true)
         else if (k === "/" && search.visible) search.forceActiveFocus()
       }
 
@@ -382,7 +455,7 @@ Panel {
                 color: omascale.foreground
                 badgeColor: omascale.urgent
                 connected: ts.running
-                warning: ts.needsLogin
+                warning: omascale.iconWarning
               }
             }
             trailingControl: Component {
@@ -556,6 +629,61 @@ Panel {
             horizontalAlignment: Text.AlignHCenter
           }
 
+          PanelSeparator { foreground: omascale.foreground; visible: networkSection.visible }
+
+          // How this machine reaches the outside: the reason its links come
+          // out direct or relayed.
+          Column {
+            id: networkSection
+            visible: ts.running && ts.netcheck.ok
+            width: parent.width
+            spacing: Style.space(8)
+
+            PanelSectionHeader {
+              text: strings.t("section.network")
+              foreground: omascale.foreground
+              fontFamily: omascale.fontFamily
+              bottomPadding: Style.space(4)
+            }
+
+            ValueRow {
+              visible: ts.netcheck.captive
+              label: strings.t("net.captive")
+              value: strings.t("net.captive.yes")
+              alarming: true
+            }
+
+            ValueRow {
+              label: strings.t("net.udp")
+              value: ts.netcheck.udp ? strings.t("net.udp.yes") : strings.t("net.udp.no")
+              alarming: !ts.netcheck.udp
+            }
+
+            ValueRow {
+              label: strings.t("net.nat")
+              value: ts.netcheck.hardNat ? strings.t("net.nat.hard") : strings.t("net.nat.easy")
+            }
+
+            ValueRow {
+              label: strings.t("net.portMapping")
+              value: ts.netcheck.portMapping.length > 0 ? ts.netcheck.portMapping.join(", ") : strings.t("net.none")
+            }
+
+            ValueRow {
+              label: strings.t("net.ipv6")
+              value: ts.netcheck.ipv6 ? strings.t("net.yes") : strings.t("net.no")
+            }
+
+            ValueRow {
+              visible: ts.status.selfRelay !== ""
+              label: strings.t("net.relay")
+              value: ts.netcheck.relayMs >= 0
+                ? strings.t("net.relay.ms").arg(ts.status.selfRelay).arg(Commons.I18n.formatNumber(ts.netcheck.relayMs))
+                : ts.status.selfRelay
+              fraction: ts.netcheck.relayMs >= 0 ? Math.max(0.03, Math.min(1, ts.netcheck.relayMs / 200)) : 0
+            }
+          }
+
           PanelSeparator { foreground: omascale.foreground; visible: ts.installed }
 
           PanelSectionHeader {
@@ -619,6 +747,9 @@ Panel {
     readonly property string ping: omascale.pingText(peer)
     readonly property string traffic: omascale.trafficText(peer)
     readonly property var key: Model.keyStatus(peer.keyExpiry, peer.expired, omascale.now)
+    readonly property bool copying: omascale.copyFor === peer.id
+    readonly property bool detailed: omascale.detailsFor === peer.id
+    readonly property var copyOptions: copying ? Model.copyOptions(peer) : []
 
     width: parent ? parent.width : 0
     spacing: Style.space(8)
@@ -730,7 +861,65 @@ Panel {
           enabled: block.peer.ip !== ""
           opacity: enabled ? 1 : 0.3
           onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
-          onClicked: ts.copy(block.peer.ip)
+          onClicked: { omascale.hoverAt(block.cursorIndex); omascale.toggleCopy(block.peer) }
+        }
+
+        PanelActionButton {
+          iconText: block.detailed ? "\u{F0143}" : "\u{F0140}"
+          tooltipText: strings.t("action.details")
+          foreground: omascale.foreground
+          hoverColor: omascale.accent
+          fontFamily: omascale.fontFamily
+          onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
+          onClicked: omascale.toggleDetails(block.peer)
+        }
+      }
+    }
+
+    // What to copy, as chips: click one, or use the arrows, Enter and the
+    // digits.
+    Flow {
+      visible: block.copying
+      width: parent.width
+      spacing: Style.space(6)
+
+      Repeater {
+        model: block.copyOptions
+
+        Rectangle {
+          id: chip
+          required property var modelData
+          required property int index
+          readonly property bool hot: chipMouse.containsMouse || omascale.copyIndex === index
+          implicitWidth: chipText.implicitWidth + Style.space(16)
+          implicitHeight: chipText.implicitHeight + Style.space(10)
+          radius: Style.cornerRadius
+          color: Util.alpha(hot ? omascale.accent : omascale.foreground, hot ? 0.16 : 0.05)
+
+          Text {
+            id: chipText
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: strings.t("copy.chip").arg(Commons.I18n.formatNumber(chip.index + 1)).arg(strings.t("copy." + chip.modelData.kind))
+            color: chip.hot ? omascale.accent : omascale.foreground
+            font.family: omascale.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
+          MouseArea {
+            id: chipMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onEntered: omascale.copyIndex = chip.index
+            onClicked: omascale.copyChoice(chip.index)
+          }
+
+          PanelToolTip {
+            visible: chipMouse.containsMouse
+            fontFamily: omascale.fontFamily
+            text: chip.modelData.value
+          }
         }
       }
     }
@@ -758,6 +947,61 @@ Panel {
       label: strings.t("row.key")
       value: omascale.keyText(block.key)
       alarming: true
+    }
+
+    // Details, opened with i or the chevron.
+    ValueRow {
+      visible: block.detailed && block.peer.dns !== ""
+      label: strings.t("row.dns")
+      value: block.peer.dns
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.ip6 !== ""
+      label: strings.t("row.ipv6")
+      value: block.peer.ip6
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.owner !== ""
+      label: strings.t("row.owner")
+      value: block.peer.owner
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.tags.length > 0
+      label: strings.t("row.tags")
+      value: block.peer.tags.join(", ")
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.routes.length > 0
+      label: strings.t("row.routes")
+      value: block.peer.routes.join(", ")
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.exitNodeOption
+      label: strings.t("row.exitNode")
+      value: strings.t("exitNode.offered")
+    }
+
+    ValueRow {
+      visible: block.detailed
+      label: strings.t("row.ssh")
+      value: block.peer.tailscaleSsh ? strings.t("ssh.tailscale") : strings.t("ssh.openssh")
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.created > 0
+      label: strings.t("row.created")
+      value: omascale.dateText(block.peer.created)
+    }
+
+    ValueRow {
+      visible: block.detailed && block.peer.keyExpiry > 0 && block.key.state === "ok"
+      label: strings.t("row.key")
+      value: strings.t("key.until").arg(omascale.dateText(block.peer.keyExpiry))
     }
   }
 

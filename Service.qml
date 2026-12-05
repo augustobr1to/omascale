@@ -40,6 +40,11 @@ Item {
   property bool peersLoaded: false
   property string _peersSig: "[]"
   property var prefs: Model.parsePrefs("")
+  // How this machine reaches the outside, from `tailscale netcheck`. Read
+  // when the panel opens, at most once every five minutes, or on request.
+  property var netcheck: Model.parseNetcheck("")
+  property double _netcheckAt: 0
+  readonly property bool netchecking: netcheckProc.running
   property string lastError: ""
   // The last command was refused because this user isn't the operator.
   property bool needsOperator: false
@@ -94,6 +99,8 @@ Item {
       publishPeers([])
       peersLoaded = false
       pings = ({})
+      netcheck = Model.parseNetcheck("")
+      _netcheckAt = 0
       Qt.callLater(refresh)
       return
     }
@@ -106,6 +113,7 @@ Item {
     status = Model.parseStatus(canned.status)
     publishPeers(status.peers)
     prefs = Model.parsePrefs(canned.prefs)
+    netcheck = Model.parseNetcheck(canned.netcheck)
     pings = canned.pings
     pingingIds = ({})
   }
@@ -126,6 +134,13 @@ Item {
       watchdog.restart()
     }
     if (panelOpen && !prefsProc.running) prefsProc.running = true
+  }
+
+  function runNetcheck(force) {
+    if (demoing || !installed || netcheckProc.running) return
+    if (!force && Date.now() - _netcheckAt < 300000) return
+    netcheckProc.running = true
+    netcheckWatchdog.restart()
   }
 
   function publishPeers(next) {
@@ -257,9 +272,10 @@ Item {
 
   function copy(text) {
     var value = String(text || "")
-    if (value === "") return
+    if (value === "") return false
     if (!demoing) Quickshell.execDetached(["wl-copy", "--", value])
     flash("copied")
+    return true
   }
 
   function openAdmin() {
@@ -274,6 +290,7 @@ Item {
   }
 
   onFullWantedChanged: if (fullWanted) refresh()
+  onPanelOpenChanged: if (panelOpen && running) runNetcheck(false)
   onDemoChanged: applyDemo()
   Component.onCompleted: if (demoing) applyDemo()
 
@@ -368,6 +385,28 @@ Item {
         }
       }
     }
+  }
+
+  Process {
+    id: netcheckProc
+    command: ["tailscale", "netcheck", "--format=json"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        if (root.demoing) return
+        var parsed = Model.parseNetcheck(text)
+        if (!parsed.ok) return
+        root.netcheck = parsed
+        root._netcheckAt = Date.now()
+      }
+    }
+    onExited: netcheckWatchdog.stop()
+  }
+
+  Timer {
+    id: netcheckWatchdog
+    interval: 15000
+    onTriggered: if (netcheckProc.running) netcheckProc.running = false
   }
 
   Process {
