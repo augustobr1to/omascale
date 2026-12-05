@@ -91,7 +91,7 @@ omarchy agent look plugin . --set demoState=connected   # or off, login
 
 `demoState` (or the `demo` command on a running shell) swaps in invented machines, so every state can be looked at, and screenshots taken, without a tailnet.
 
-A checkout symlinked into `~/.config/omarchy/plugins/` isn't hot-reloaded, so run `omarchy-restart-shell` after edits.
+To run your changes, push them and run `omarchy plugin update augustobr1to.omascale`. A checkout symlinked into `~/.config/omarchy/plugins/` also works, but it isn't hot-reloaded, so run `omarchy-restart-shell` after edits.
 
 ## License
 

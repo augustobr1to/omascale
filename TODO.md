@@ -37,4 +37,3 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 - [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, and the Gliff and SSH buttons.
 
 - [ ] **Shared service**: with several monitors, each bar runs its own polling; share one.
-- [ ] **Hot reload for a linked checkout**: edits to a symlinked dev folder need `omarchy-restart-shell`.
