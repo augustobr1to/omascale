@@ -84,7 +84,7 @@ Machine names come from other devices on your tailnet, so the plugin treats them
 ## Develop
 
 ```bash
-node --test tests/
+node --test tests/*.test.js
 omarchy plugin validate .
 omarchy agent look plugin . --set demoState=connected   # or off, login
 ```

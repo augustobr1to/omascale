@@ -1,4 +1,4 @@
-// Run with: node --test tests/
+// Run with: node --test tests/*.test.js
 // Loads Model.js the way QML would, minus the `.pragma library` line.
 const test = require("node:test")
 const assert = require("node:assert/strict")
