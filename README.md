@@ -6,14 +6,15 @@ Tailscale in the [Omarchy](https://omarchy.org) bar, focused on how each machine
 
 <img src="docs/panel.png" alt="The Omascale panel: four machines with link, latency and traffic, and preference tiles" width="420">
 
-The picture uses the built-in demo data, not a real tailnet.
+The picture uses the built-in demo data, not a real tailnet. The panel scrolls: below the machines are the Network and Preferences sections.
 
-- **Bar icon**: the Tailscale mark, drawn natively in the theme color like Omarchy's own widget, with nothing beside it. It dims and gets a slash when Tailscale is off, and a badge when the device needs logging in. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
+- **Bar icon**: the Tailscale mark, drawn natively in the theme color like Omarchy's own widget, with nothing beside it. It dims and gets a slash when Tailscale is off, and a badge when the device needs logging in or its key is about to expire. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
 - **Header**: the name, this machine and its IP, and three buttons: open the admin console, ping all machines, and turn Tailscale on or off (or log in when the device needs authorizing). The power button stays in the accent color while Tailscale is on.
 - **Machines**: one block each, with how traffic gets there right now (direct with the endpoint, relayed through a DERP region or a peer, or idle), a latency bar after a ping, the traffic so far, and when an offline machine was last seen. Direct machines sort first.
-- **Quick actions** on each machine: **Gliff** remote desktop (on machines that look like Omarchy, or that you marked), **SSH** in a terminal (Tailscale SSH where the machine runs it), **ping** (`tailscale ping` latency and route), and **copy IP**.
+- **Quick actions** on each machine: **Gliff** remote desktop (on machines that look like Omarchy, or that you marked), **SSH** in a terminal (Tailscale SSH where the machine runs it), **ping** (`tailscale ping` latency and route), **copy** (IPv4, IPv6, name or DNS name), and **details** (DNS name, IPv6, owner, tags, routes, exit-node offer, SSH kind, date added and key expiry).
 - **Ping all**: measures every online machine, four at a time, then orders the list fastest first until you close the panel.
 - **Key expiry**: a machine whose key expires within two weeks, or already has, says so. The panel also warns about this machine's own key.
+- **Network**: what `tailscale netcheck` finds about this machine's connection (UDP, NAT type, port mapping, IPv6, and the nearest relay with its latency). It explains why links come out direct or relayed.
 - **Preferences**: tiles for accept routes, tailnet DNS and shields up, applied with `tailscale set`.
 - **Search**: on a tailnet with more than eight machines, a search field filters by name, DNS name or IP. At most 40 machines are drawn at once.
 - **Operator fix**: if Tailscale refuses a change because your user isn't its operator, the panel offers to set that for you through a password prompt.
@@ -31,7 +32,9 @@ It complements Omarchy's built-in Tailscale widget (exit nodes, Taildrop and acc
 | `s` | SSH into the selected machine |
 | `g` | open Gliff remote desktop to the selected Linux machine |
 | `m` | mark or unmark the selected Linux machine as running Gliff |
-| `c` | copy the selected machine's IP |
+| `c` | open the copy chooser, then a digit or Enter picks what to copy |
+| `i` | show or hide the selected machine's details |
+| `n` | run the network check again |
 | `/` | search machines |
 | `t` | turn Tailscale on or off |
 | `r` | refresh |
@@ -74,9 +77,13 @@ For scripts and Hyprland key bindings, through `omarchy-shell augustobr1to.omasc
 | `set <acceptRoutes\|acceptDns\|shieldsUp> <true\|false>` | change a preference |
 | `ping <machine>` | ping a machine by name (once the panel has loaded the machine list) |
 | `pingAll` | ping every online machine |
+| `details <machine>` | show or hide a machine's details |
+| `chooser <machine>` | open or close the copy chooser on a machine |
+| `copy <machine> <ipv4\|ipv6\|name\|dns>` | copy something about a machine |
+| `netcheck` | run the network check now |
 | `mark <machine>` | mark or unmark a Linux machine as running Gliff |
 | `search <text>` | filter the machine list |
-| `demo <connected\|off\|login\|large>` | show invented data instead of your tailnet; `demo ""` goes back |
+| `demo <connected\|off\|login\|large\|expiring>` | show invented data instead of your tailnet; `demo ""` goes back |
 
 A key binding for the panel, in `~/.config/hypr/bindings.lua` (pick a key that's free on your setup; `omarchy menu keybindings --print` lists the ones in use):
 

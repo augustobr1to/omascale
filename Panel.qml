@@ -348,6 +348,16 @@ Panel {
       }
       return "unknown"
     }
+    // Open or close the copy chooser on a machine, by name.
+    function chooser(name: string): string {
+      for (var i = 0; i < omascale.shownPeers.length; i++) {
+        if (omascale.shownPeers[i].name !== name) continue
+        omascale.hoverAt(omascale.firstPeer + i)
+        omascale.toggleCopy(omascale.shownPeers[i])
+        return omascale.copyFor !== "" ? "open" : "closed"
+      }
+      return "unknown"
+    }
     function netcheck(): string { ts.runNetcheck(true); return "ok" }
     function pingAll(): string { ts.pingAll(ts.peers); return ts.sweeping ? "ok" : "nothing to ping" }
     function ping(name: string): string {
