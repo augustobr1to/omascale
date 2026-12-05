@@ -139,6 +139,11 @@ Item {
     if (command.length > 0) Quickshell.execDetached(command)
   }
 
+  function gliff(peer) {
+    var command = Model.gliffCommand(peer)
+    if (command.length > 0) Quickshell.execDetached(command)
+  }
+
   function copy(text) {
     var value = String(text || "")
     if (value !== "") Quickshell.execDetached(["wl-copy", "--", value])

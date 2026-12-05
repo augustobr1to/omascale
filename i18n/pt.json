@@ -1,7 +1,7 @@
 {
   "tooltip.stopped": "Tailscale está desligado",
   "tooltip.login": "Tailscale precisa que você faça login",
-  "meta.running": "%1 em %2",
+  "meta.running": "%1 · %2",
   "meta.stopped": "Desconectado",
   "meta.login": "Sem login. Use o botão para entrar.",
   "meta.missing": "Tailscale não está instalado",
@@ -9,16 +9,12 @@
   "power.off": "Desligar o Tailscale (t)",
   "power.login": "Entrar no Tailscale",
   "section.prefs": "PREFERÊNCIAS",
-  "section.machines": {
-    "one": "MÁQUINAS · %1 DE %2 ONLINE",
-    "other": "MÁQUINAS · %1 DE %2 ONLINE"
-  },
-  "pref.acceptRoutes": "Aceitar rotas",
-  "pref.acceptRoutes.description": "Usar as sub-redes que outras máquinas anunciam",
-  "pref.acceptDns": "Usar o DNS da tailnet",
-  "pref.acceptDns.description": "Nomes MagicDNS e as configurações de DNS da tailnet",
-  "pref.shieldsUp": "Escudos ativados",
-  "pref.shieldsUp.description": "Recusar toda conexão de entrada",
+  "pref.acceptRoutes": "Rotas",
+  "pref.acceptRoutes.description": "Aceitar as sub-redes que outras máquinas anunciam",
+  "pref.acceptDns": "DNS",
+  "pref.acceptDns.description": "Usar nomes MagicDNS e o DNS da tailnet",
+  "pref.shieldsUp": "Escudos",
+  "pref.shieldsUp.description": "Escudos ativados: recusar toda conexão de entrada",
   "machines.empty": "Nenhuma outra máquina nesta tailnet",
   "link.direct": "direto, %1",
   "link.relay": "via relay DERP %1",
@@ -46,7 +42,13 @@
   "action.ssh": "SSH num terminal (s)",
   "action.copy": "Copiar IP (c)",
   "admin": "Abrir o painel de administração (a)",
-  "hint": "Enter ping · s SSH · c copiar IP · t liga/desliga · r atualizar",
-  "tooltip.running": "Tailscale: %1 · %2",
-  "machines.loading": "Carregando máquinas…"
+  "hint": "Enter ping · s SSH · g Gliff · c copiar IP · t liga/desliga",
+  "tooltip.running": "Omascale: %1 · %2",
+  "machines.loading": "Carregando máquinas…",
+  "action.gliff": "Área de trabalho remota Gliff (g)",
+  "pref.on": "Ligado: %1",
+  "pref.off": "Desligado: %1",
+  "row.link": "Conexão",
+  "row.latency": "Latência",
+  "row.traffic": "Tráfego"
 }

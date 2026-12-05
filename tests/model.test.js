@@ -74,6 +74,18 @@ test("ssh and ping commands are argv lists", () => {
   assert.deepEqual([...M.pingCommand(p)].slice(-1), ["100.100.1.2"])
 })
 
+test("gliff is offered only on Omarchy machines", () => {
+  const omarchy = M.parsePeer(peer({ HostName: "omarchy-desk", DNSName: "omarchy-desk.t.ts.net." }))
+  assert.equal(omarchy.omarchy, true)
+  assert.deepEqual([...M.gliffCommand(omarchy)], ["gliff", "omarchy-desk.t.ts.net"])
+  assert.equal(M.parsePeer(peer()).omarchy, false)
+  assert.deepEqual([...M.gliffCommand(M.parsePeer(peer()))], [])
+  // An iPhone someone named "omarchy" is not an Omarchy machine.
+  assert.equal(M.parsePeer(peer({ HostName: "omarchy", OS: "iOS" })).omarchy, false)
+  // A forged flag with an unsafe host still yields no command.
+  assert.deepEqual([...M.gliffCommand({ omarchy: true, host: "-oProxyCommand=x" })], [])
+})
+
 test("ping takes the last reply", () => {
   const out = [
     "pong from box (100.100.1.2) via DERP(sao) in 18ms",

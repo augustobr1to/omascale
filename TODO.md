@@ -15,12 +15,14 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 - [ ] **Copy menu**: choose between name, DNS name, IPv4 and IPv6 instead of copying IPv4 only.
 - [ ] **Right-to-left review**: check the machine rows and the icon in Arabic, Hebrew, Persian and Urdu.
 - [ ] **More languages**: only English and Portuguese ship; Omarchy runs in 50.
+- [ ] **Power state on the hero button**: the power button looks the same on and off; only the icon and the status line change.
 - [ ] **Toggle the label from the bar**: a click gesture that cycles the `label` setting and writes it to `shell.json`, as the battery widget does for its percentage.
 - [ ] **QML tests**: `tests/` only covers `Model.js`. Add offscreen tests for the panel, the cursor and the keyboard handling.
-- [ ] **Rows don't reserve hidden button space**: an offline machine's status line is cut short by the three hidden action buttons.
 
 ## Tailscale features nobody covers yet
 
+- [ ] **Detect Omarchy for real**: the Gliff action appears on Linux machines whose host name contains "omarchy". Probe for `gliff-server` over SSH instead, and let the user mark machines by hand.
+- [ ] **Gliff options**: user name, `--headless`, and which remote output to mirror.
 - [ ] **Tailscale SSH**: use `tailscale ssh` when the target has it enabled, and let the user set the SSH user name.
 - [ ] **Ping all**: measure every online machine in one go and sort by latency.
 - [ ] **Continuous latency**: an optional sparkline for the selected machine.

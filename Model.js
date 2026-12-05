@@ -82,6 +82,14 @@ function osKind(os) {
   return "other"
 }
 
+// Tailscale reports the OS but not the distribution, so a machine counts as
+// Omarchy when it is Linux and still carries Omarchy's default host name
+// ("omarchy", "omarchy-desk", ...).
+function looksLikeOmarchy(raw) {
+  if (osKind(raw && raw.OS) !== "linux") return false
+  return /omarchy/i.test(str(raw && raw.HostName)) || /omarchy/i.test(peerName(raw))
+}
+
 function parsePeer(raw) {
   var ips = raw && Array.isArray(raw.TailscaleIPs) ? raw.TailscaleIPs : []
   var ip = ""
@@ -105,6 +113,7 @@ function parsePeer(raw) {
     rx: num(raw && raw.RxBytes),
     tx: num(raw && raw.TxBytes),
     lastSeen: parseTime(raw && raw.LastSeen),
+    omarchy: looksLikeOmarchy(raw),
     exitNode: raw && raw.ExitNode === true
   }
 }
@@ -231,6 +240,13 @@ function sshCommand(peer) {
   return ["omarchy-launch-tui", "--title=ssh " + host, "ssh", "--", host]
 }
 
+// Gliff is Omarchy's remote desktop over SSH; it takes the host to reach.
+function gliffCommand(peer) {
+  var host = peer && peer.omarchy === true ? safeHost(peer.host) : ""
+  if (host === "") return []
+  return ["gliff", host]
+}
+
 function pingCommand(peer) {
   var ip = peer ? safeIp(peer.ip) : ""
   if (ip === "") return []
@@ -243,6 +259,6 @@ if (typeof module !== "undefined") {
     safeHost: safeHost, safeIp: safeIp, peerName: peerName, linkKind: linkKind,
     parsePeer: parsePeer, parseStatus: parseStatus, parsePrefs: parsePrefs,
     setCommand: setCommand, parsePing: parsePing, formatBytes: formatBytes,
-    age: age, sshCommand: sshCommand, pingCommand: pingCommand
+    age: age, sshCommand: sshCommand, gliffCommand: gliffCommand, pingCommand: pingCommand
   }
 }

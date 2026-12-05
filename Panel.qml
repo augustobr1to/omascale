@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -8,15 +7,14 @@ import "Model.js" as Model
 
 // Omascale: Tailscale from the bar, focused on how each machine is reached.
 //
-// The bar icon shows whether Tailscale is up. The panel has the on/off
-// switch, the daemon preferences people flip most (accept routes, tailnet
-// DNS, shields up), and every machine with how traffic gets there right now:
-// direct or relayed, the traffic so far, and a latency measured on demand.
-// From a machine you can ping it, open an SSH session in a terminal, or copy
-// its IP.
+// The bar shows the icon alone. The panel carries the name and follows the
+// composition of Omarchy's agents panel: a hero with square buttons in its
+// corner, one block per machine (name, quick actions, then labelled lines
+// for link, latency and traffic), and a grid of tiles for the daemon
+// preferences.
 //
-// Keyboard: j/k or arrows move, Enter activates, p ping, s SSH, c copy IP,
-// t on/off, r refresh, a admin console, Esc closes.
+// Keyboard: j/k or arrows move, Enter activates, p ping, s SSH, g Gliff,
+// c copy IP, t on/off, r refresh, a admin console, Esc closes.
 Panel {
   id: omascale
   moduleName: "augustobr1to.omascale"
@@ -27,25 +25,36 @@ Panel {
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color accent: Commons.Color.accent
   readonly property color dim: Qt.darker(foreground, 1.55)
+  readonly property color track: Style.selectedFillFor(foreground, accent)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
+  readonly property real labelColumnRatio: 0.3
 
-  // One flat cursor over everything focusable: the switch, the three
-  // preferences, each machine, then the admin console row.
-  readonly property var prefNames: ["acceptRoutes", "acceptDns", "shieldsUp"]
-  readonly property int firstPeer: 1 + prefNames.length
-  readonly property int adminIndex: firstPeer + ts.peers.length
-  property int cursor: 0
+  // One flat cursor over everything focusable, top to bottom: the two hero
+  // buttons, each machine, then the preference tiles.
+  readonly property var prefs: [
+    { name: "acceptRoutes", glyph: "\u{F046A}" },
+    { name: "acceptDns", glyph: "\u{F01D6}" },
+    { name: "shieldsUp", glyph: "\u{F0498}" }
+  ]
+  readonly property int adminIndex: 0
+  readonly property int powerIndex: 1
+  readonly property int firstPeer: 2
+  readonly property int peerCount: ts.running ? ts.peers.length : 0
+  readonly property int firstPref: firstPeer + peerCount
+  readonly property int lastIndex: firstPref + prefs.length - 1
+  property int cursor: powerIndex
   property bool cursorActive: false
   property real now: Date.now()
 
-  readonly property var selectedPeer: cursor >= firstPeer && cursor < adminIndex ? ts.peers[cursor - firstPeer] : null
+  readonly property var selectedPeer: cursor >= firstPeer && cursor < firstPref ? ts.peers[cursor - firstPeer] : null
 
-  // What the bar shows beside the icon, from the widget's `label` setting:
-  // this machine's name, the tailnet, how many machines are online, the
-  // plugin's own title, or nothing. A vertical bar has no room for text, and
-  // a stopped Tailscale has nothing to name.
-  readonly property string labelMode: String(setting("label", "Machine"))
+  // The bar shows the icon alone by default; the name lives in the panel.
+  // The widget's `label` setting can put text beside the icon: this machine's
+  // name, the tailnet, how many machines are online, or the plugin's title.
+  // A vertical bar has no room for text.
+  readonly property string labelMode: String(setting("label", "Off"))
   readonly property string barLabel: {
     if (vertical || labelMode === "Off") return ""
     if (labelMode === "Title") return "Omascale"
@@ -64,22 +73,36 @@ Panel {
     : ts.needsLogin ? strings.t("tooltip.login")
     : ts.running ? strings.t("tooltip.running").arg(ts.status.selfName).arg(ts.status.selfIp)
     : strings.t("tooltip.stopped")
+  readonly property string powerHint: ts.needsLogin ? strings.t("power.login") : ts.running ? strings.t("power.off") : strings.t("power.on")
 
-  function moveCursor(dy) {
+  function hoverAt(index) {
+    cursorActive = true
+    cursor = index
+  }
+
+  function moveCursor(dx, dy) {
     if (!cursorActive) { cursorActive = true; return }
-    cursor = Math.max(0, Math.min(adminIndex, cursor + dy))
+    // The hero buttons and the tiles sit side by side, so left and right
+    // step through them too.
+    cursor = Math.max(0, Math.min(lastIndex, cursor + (dy !== 0 ? dy : dx)))
   }
 
   function activate() {
-    if (cursor === 0) ts.toggleRunning()
-    else if (cursor < firstPeer) ts.togglePref(prefNames[cursor - 1])
-    else if (cursor < adminIndex) ts.ping(selectedPeer)
-    else ts.openAdmin()
+    if (cursor === adminIndex) ts.openAdmin()
+    else if (cursor === powerIndex) ts.toggleRunning()
+    else if (cursor < firstPref) ts.ping(selectedPeer)
+    else ts.togglePref(prefs[cursor - firstPref].name)
   }
 
   function sshTo(peer) {
     if (!peer || !peer.online) return
     ts.ssh(peer)
+    close()
+  }
+
+  function gliffTo(peer) {
+    if (!peer || !peer.online || !peer.omarchy) return
+    ts.gliff(peer)
     close()
   }
 
@@ -126,6 +149,12 @@ Panel {
     return p.direct ? strings.t("ping.direct").arg(ms) : strings.t("ping.relay").arg(ms).arg(p.via)
   }
 
+  // Where a latency lands on the bar: full at 200 ms and beyond.
+  function pingFraction(peer) {
+    var p = peer ? ts.pings[peer.id] : null
+    return p && p.ok ? Math.max(0.03, Math.min(1, p.ms / 200)) : 0
+  }
+
   function osGlyph(os) {
     if (os === "linux") return "\u{F033D}"
     if (os === "macos" || os === "ios") return "\u{F0035}"
@@ -139,11 +168,11 @@ Panel {
 
   onOpenedChanged: if (opened) {
     cursorActive = false
-    cursor = 0
+    cursor = powerIndex
     if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
-  onAdminIndexChanged: if (cursor > adminIndex) cursor = adminIndex
+  onLastIndexChanged: if (cursor > lastIndex) cursor = lastIndex
 
   Service {
     id: ts
@@ -163,6 +192,14 @@ Panel {
     function refresh(): string { ts.refresh(); return "ok" }
     function toggleTailscale(): string { ts.toggleRunning(); return "ok" }
     function status(): string { return ts.status.backend || "unknown" }
+    // Ping a machine by name, for scripts and key bindings. Needs the
+    // machine list, so it answers "unknown" until the panel has been opened.
+    function ping(name: string): string {
+      for (var i = 0; i < ts.peers.length; i++) {
+        if (ts.peers[i].name === name) { ts.ping(ts.peers[i]); return "ok" }
+      }
+      return "unknown"
+    }
   }
 
   BarIconButton {
@@ -198,15 +235,15 @@ Panel {
     bar: omascale.bar
     open: omascale.opened
     focusTarget: panel.loadedContent
-    contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(600))
+    contentWidth: panel.fittedContentWidth(Style.space(420))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
 
     content: PanelKeyCatcher {
       id: keys
       property alias flick: flick
       anchors.fill: parent
       implicitHeight: column.implicitHeight
-      onMoveRequested: function(dx, dy) { omascale.moveCursor(dy) }
+      onMoveRequested: function(dx, dy) { omascale.moveCursor(dx, dy) }
       onActivateRequested: { if (!omascale.cursorActive) omascale.cursorActive = true; else omascale.activate() }
       onCloseRequested: omascale.close()
       onTabRequested: function(direction) { omascale.switchPanel(direction) }
@@ -217,6 +254,7 @@ Panel {
         else if (k === "a") ts.openAdmin()
         else if (k === "p") ts.ping(omascale.selectedPeer)
         else if (k === "s") omascale.sshTo(omascale.selectedPeer)
+        else if (k === "g") omascale.gliffTo(omascale.selectedPeer)
         else if (k === "c" && omascale.selectedPeer) ts.copy(omascale.selectedPeer.ip)
       }
 
@@ -233,7 +271,7 @@ Panel {
         Column {
           id: column
           width: flick.width
-          spacing: Style.space(10)
+          spacing: Style.space(14)
 
           PanelHero {
             id: hero
@@ -241,11 +279,11 @@ Panel {
             foreground: omascale.foreground
             fontFamily: omascale.fontFamily
             iconOpacity: ts.running ? 1.0 : 0.5
-            title: ts.status.selfName || "Tailscale"
+            title: "Omascale"
             meta: !ts.installed ? strings.t("meta.missing")
               : ts.needsLogin ? strings.t("meta.login")
               : !ts.running ? strings.t("meta.stopped")
-              : strings.t("meta.running").arg(ts.status.selfIp).arg(ts.status.tailnet)
+              : strings.t("meta.running").arg(ts.status.selfName).arg(ts.status.selfIp)
             iconComponent: Component {
               OmascaleIcon {
                 iconSize: Style.font.display
@@ -256,20 +294,27 @@ Panel {
               }
             }
             trailingControl: Component {
-              ToggleSwitch {
-                id: power
-                visible: ts.installed
-                checked: ts.running
-                busy: ts.busy
-                foreground: omascale.foreground
-                hasCursor: omascale.cursorActive && omascale.cursor === 0
-                onHovered: function(on) { if (on) { omascale.cursorActive = true; omascale.cursor = 0 } }
-                onToggled: ts.toggleRunning()
+              Row {
+                spacing: Style.space(6)
 
-                PanelToolTip {
-                  visible: power.containsMouse
+                HeroButton {
                   fontFamily: omascale.fontFamily
-                  text: ts.needsLogin ? strings.t("power.login") : ts.running ? strings.t("power.off") : strings.t("power.on")
+                  glyph: "\u{F03CC}"
+                  tooltip: strings.t("admin")
+                  hasCursor: omascale.cursorActive && omascale.cursor === omascale.adminIndex
+                  onHovered: omascale.hoverAt(omascale.adminIndex)
+                  onClicked: ts.openAdmin()
+                }
+
+                HeroButton {
+                  visible: ts.installed
+                  fontFamily: omascale.fontFamily
+                  glyph: "\u{F0425}"
+                  tooltip: omascale.powerHint
+                  opacity: ts.busy ? 0.5 : 1
+                  hasCursor: omascale.cursorActive && omascale.cursor === omascale.powerIndex
+                  onHovered: omascale.hoverAt(omascale.powerIndex)
+                  onClicked: ts.toggleRunning()
                 }
               }
             }
@@ -286,43 +331,7 @@ Panel {
             wrapMode: Text.WordWrap
           }
 
-          PanelSeparator { foreground: omascale.foreground; visible: ts.installed }
-
-          PanelSectionHeader {
-            visible: ts.installed
-            text: strings.t("section.prefs")
-            foreground: omascale.foreground
-            fontFamily: omascale.fontFamily
-          }
-
-          Repeater {
-            model: ts.installed ? omascale.prefNames : []
-
-            Toggle {
-              required property string modelData
-              required property int index
-              width: column.width
-              label: strings.t("pref." + modelData)
-              description: strings.t("pref." + modelData + ".description")
-              foreground: omascale.foreground
-              fontFamily: omascale.fontFamily
-              checked: ts.pref(modelData)
-              hasCursor: omascale.cursorActive && omascale.cursor === index + 1
-              onHasCursorChanged: if (hasCursor) omascale.ensureVisible(this)
-              onHovered: function(h) { if (h) { omascale.cursorActive = true; omascale.cursor = index + 1 } }
-              onClicked: ts.togglePref(modelData)
-            }
-          }
-
           PanelSeparator { foreground: omascale.foreground; visible: ts.running }
-
-          PanelSectionHeader {
-            visible: ts.running
-            text: strings.tn("section.machines", ts.peers.length)
-              .arg(Commons.I18n.formatNumber(ts.onlineCount)).arg(Commons.I18n.formatNumber(ts.peers.length))
-            foreground: omascale.foreground
-            fontFamily: omascale.fontFamily
-          }
 
           Text {
             visible: ts.running && ts.peers.length === 0
@@ -336,50 +345,52 @@ Panel {
 
           Column {
             width: parent.width
-            visible: ts.running
-            spacing: Style.space(2)
+            visible: ts.running && ts.peers.length > 0
+            spacing: Style.space(18)
 
             Repeater {
               model: ts.running ? ts.peers : []
-              delegate: PeerRow {}
+              delegate: MachineBlock {}
             }
           }
 
-          PanelSeparator { foreground: omascale.foreground }
+          PanelSeparator { foreground: omascale.foreground; visible: ts.installed }
 
-          CursorSurface {
-            id: adminRow
-            width: parent.width
-            implicitHeight: adminText.implicitHeight + Style.spacing.rowPaddingX
+          PanelSectionHeader {
+            visible: ts.installed
+            text: strings.t("section.prefs")
             foreground: omascale.foreground
-            hasCursor: omascale.cursorActive && omascale.cursor === omascale.adminIndex
-            onHasCursorChanged: if (hasCursor) omascale.ensureVisible(this)
+            fontFamily: omascale.fontFamily
+          }
 
-            MouseArea {
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onContainsMouseChanged: if (containsMouse) { omascale.cursorActive = true; omascale.cursor = omascale.adminIndex }
-              onClicked: ts.openAdmin()
-            }
+          Grid {
+            id: tileGrid
+            visible: ts.installed
+            width: parent.width
+            columns: omascale.prefs.length
+            spacing: Style.space(10)
 
-            Text {
-              id: adminText
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-              anchors.leftMargin: Style.space(10)
-              textFormat: Text.PlainText
-              text: "\u{F03CC}  " + strings.t("admin")
-              color: omascale.foreground
-              font.family: omascale.fontFamily
-              font.pixelSize: Style.font.body
-              elide: Text.ElideRight
+            Repeater {
+              model: omascale.prefs
+
+              PrefTile {
+                required property var modelData
+                required property int index
+                width: (tileGrid.width - tileGrid.spacing * (tileGrid.columns - 1)) / tileGrid.columns
+                glyph: modelData.glyph
+                title: strings.t("pref." + modelData.name)
+                description: strings.t("pref." + modelData.name + ".description")
+                on: ts.pref(modelData.name)
+                hasCursor: omascale.cursorActive && omascale.cursor === omascale.firstPref + index
+                onHovered: omascale.hoverAt(omascale.firstPref + index)
+                onClicked: ts.togglePref(modelData.name)
+              }
             }
           }
 
           Text {
             width: parent.width
+            topPadding: Style.space(2)
             textFormat: Text.PlainText
             text: strings.t("hint")
             color: omascale.dim
@@ -393,132 +404,270 @@ Panel {
     }
   }
 
-  component PeerRow: CursorSurface {
-    id: row
+  // One machine: who it is and what you can do with it, then how it is
+  // reached. The name warms to the accent under the pointer or the cursor.
+  component MachineBlock: Column {
+    id: block
     required property var modelData
     required property int index
     readonly property var peer: modelData
     readonly property int cursorIndex: omascale.firstPeer + index
+    readonly property bool hasCursor: omascale.cursorActive && omascale.cursor === cursorIndex
+    readonly property bool lit: hasCursor || headMouse.containsMouse
     readonly property string ping: omascale.pingText(peer)
     readonly property string traffic: omascale.trafficText(peer)
-    readonly property bool hot: hasCursor || rowMouse.containsMouse
 
     width: parent ? parent.width : 0
-    implicitHeight: content.implicitHeight + Style.spacing.rowPaddingX
-    foreground: omascale.foreground
-    hasCursor: omascale.cursorActive && omascale.cursor === cursorIndex
-    onHasCursorChanged: if (hasCursor) omascale.ensureVisible(this)
+    spacing: Style.space(8)
+    onHasCursorChanged: if (hasCursor) omascale.ensureVisible(block)
 
-    MouseArea {
-      id: rowMouse
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onContainsMouseChanged: if (containsMouse) { omascale.cursorActive = true; omascale.cursor = row.cursorIndex }
-      onClicked: ts.ping(row.peer)
+    Item {
+      id: head
+      width: parent.width
+      implicitHeight: Math.max(osIcon.implicitHeight, actions.implicitHeight)
+
+      MouseArea {
+        id: headMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onEntered: omascale.hoverAt(block.cursorIndex)
+        onClicked: ts.ping(block.peer)
+      }
+
+      Text {
+        id: osIcon
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: omascale.osGlyph(block.peer.os)
+        color: block.peer.online ? omascale.accent : omascale.dim
+        font.family: omascale.fontFamily
+        font.pixelSize: Style.font.heading
+      }
+
+      Text {
+        id: nameText
+        anchors.left: osIcon.right
+        anchors.leftMargin: Style.space(10)
+        anchors.verticalCenter: parent.verticalCenter
+        width: Math.max(0, Math.min(implicitWidth, actions.x - x - Style.space(8)))
+        textFormat: Text.PlainText
+        text: block.peer.name
+        color: block.lit ? omascale.accent : omascale.foreground
+        opacity: block.peer.online ? 1 : 0.55
+        font.family: omascale.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
+        elide: Text.ElideRight
+      }
+
+      Text {
+        anchors.left: nameText.right
+        anchors.leftMargin: Style.space(8)
+        anchors.baseline: nameText.baseline
+        width: Math.max(0, Math.min(implicitWidth, actions.x - x - Style.space(8)))
+        textFormat: Text.PlainText
+        text: block.peer.ip
+        color: omascale.dim
+        font.family: omascale.fontFamily
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+
+      Row {
+        id: actions
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(2)
+
+        // Remote desktop, offered only on machines that look like Omarchy.
+        PanelActionButton {
+          visible: block.peer.omarchy
+          iconText: ""
+          fontFamily: "omarchy"
+          tooltipText: strings.t("action.gliff")
+          foreground: omascale.accent
+          hoverColor: omascale.accent
+          enabled: block.peer.online && block.peer.host !== ""
+          opacity: enabled ? 1 : 0.3
+          onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
+          onClicked: omascale.gliffTo(block.peer)
+        }
+
+        PanelActionButton {
+          iconText: "\u{F018D}"
+          tooltipText: strings.t("action.ssh")
+          foreground: omascale.foreground
+          hoverColor: omascale.accent
+          fontFamily: omascale.fontFamily
+          enabled: block.peer.online && block.peer.host !== ""
+          opacity: enabled ? 1 : 0.3
+          onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
+          onClicked: omascale.sshTo(block.peer)
+        }
+
+        PanelActionButton {
+          iconText: "\u{F0437}"
+          tooltipText: strings.t("action.ping")
+          foreground: omascale.foreground
+          hoverColor: omascale.accent
+          fontFamily: omascale.fontFamily
+          enabled: block.peer.online
+          opacity: enabled ? 1 : 0.3
+          onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
+          onClicked: ts.ping(block.peer)
+        }
+
+        PanelActionButton {
+          iconText: "\u{F018F}"
+          tooltipText: strings.t("action.copy")
+          foreground: omascale.foreground
+          hoverColor: omascale.accent
+          fontFamily: omascale.fontFamily
+          enabled: block.peer.ip !== ""
+          opacity: enabled ? 1 : 0.3
+          onHovered: function(h) { if (h) omascale.hoverAt(block.cursorIndex) }
+          onClicked: ts.copy(block.peer.ip)
+        }
+      }
     }
 
-    RowLayout {
-      id: content
-      anchors.left: parent.left
+    ValueRow {
+      label: strings.t("row.link")
+      value: omascale.linkText(block.peer)
+    }
+
+    ValueRow {
+      visible: block.ping !== ""
+      label: strings.t("row.latency")
+      value: block.ping
+      fraction: omascale.pingFraction(block.peer)
+    }
+
+    ValueRow {
+      visible: block.traffic !== ""
+      label: strings.t("row.traffic")
+      value: block.traffic
+    }
+  }
+
+  // A labelled line: what it is on the left, its reading on the right, and
+  // a bar between them when the reading has a measure.
+  component ValueRow: Item {
+    id: valueRow
+    property string label: ""
+    property string value: ""
+    property real fraction: 0
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(rowLabel.implicitHeight, rowValue.implicitHeight)
+
+    Text {
+      id: rowLabel
+      width: parent.width * omascale.labelColumnRatio
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: valueRow.label
+      color: omascale.foreground
+      font.family: omascale.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideRight
+    }
+
+    Item {
+      visible: valueRow.fraction > 0
+      anchors.left: rowLabel.right
+      anchors.right: rowValue.left
+      anchors.rightMargin: Style.space(20)
+      anchors.verticalCenter: parent.verticalCenter
+      height: Math.max(Style.space(4), Math.round(Style.spacing.controlHeight * 0.14))
+
+      Rectangle {
+        anchors.fill: parent
+        radius: height / 2
+        color: omascale.track
+      }
+
+      Rectangle {
+        height: parent.height
+        radius: height / 2
+        width: parent.width * valueRow.fraction
+        color: omascale.foreground
+        Behavior on width { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      }
+    }
+
+    Text {
+      id: rowValue
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
-      anchors.leftMargin: Style.space(10)
-      anchors.rightMargin: Style.space(6)
+      width: Math.min(implicitWidth, parent.width * (1 - omascale.labelColumnRatio) - (valueRow.fraction > 0 ? Style.space(120) : 0))
+      horizontalAlignment: Text.AlignRight
+      textFormat: Text.PlainText
+      text: valueRow.value
+      color: omascale.dim
+      font.family: omascale.fontFamily
+      font.pixelSize: Style.font.bodySmall
+      elide: Text.ElideRight
+    }
+  }
+
+  // A preference as a tile: its glyph and name on a soft square that warms
+  // to the accent on hover. Switched on, it stays tinted with its glyph in
+  // the accent; switched off, the glyph goes grey.
+  component PrefTile: Rectangle {
+    id: tile
+    signal clicked()
+    signal hovered()
+    property string glyph: ""
+    property string title: ""
+    property string description: ""
+    property bool on: false
+    property bool hasCursor: false
+    readonly property bool hot: hasCursor || tileMouse.containsMouse
+    implicitHeight: tileBody.implicitHeight + Style.space(20)
+    radius: Style.cornerRadius
+    color: hot || on ? Util.alpha(omascale.accent, hot ? 0.2 : 0.12) : Util.alpha(omascale.foreground, 0.05)
+    onHasCursorChanged: if (hasCursor) omascale.ensureVisible(tile)
+
+    Row {
+      id: tileBody
+      anchors.centerIn: parent
       spacing: Style.space(8)
 
       Text {
+        anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
-        text: omascale.osGlyph(row.peer.os)
-        color: row.peer.online ? omascale.foreground : omascale.dim
+        text: tile.glyph
+        color: tile.on ? omascale.accent : omascale.dim
         font.family: omascale.fontFamily
-        font.pixelSize: Style.font.icon
-        Layout.alignment: Qt.AlignVCenter
+        font.pixelSize: Style.font.heading
       }
 
-      ColumnLayout {
-        Layout.fillWidth: true
-        spacing: Style.space(1)
-
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(6)
-
-          Text {
-            Layout.fillWidth: true
-            textFormat: Text.PlainText
-            text: row.peer.name
-            color: row.peer.online ? omascale.foreground : omascale.dim
-            font.family: omascale.fontFamily
-            font.pixelSize: Style.font.body
-            font.bold: row.peer.link === "direct"
-            elide: Text.ElideRight
-          }
-
-          Text {
-            visible: row.ping !== ""
-            textFormat: Text.PlainText
-            text: row.ping
-            color: omascale.foreground
-            font.family: omascale.fontFamily
-            font.pixelSize: Style.font.caption
-          }
-        }
-
-        Text {
-          Layout.fillWidth: true
-          textFormat: Text.PlainText
-          text: row.peer.ip + "  ·  " + omascale.linkText(row.peer)
-          color: omascale.dim
-          font.family: omascale.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
-
-        Text {
-          Layout.fillWidth: true
-          visible: row.traffic !== ""
-          textFormat: Text.PlainText
-          text: row.traffic
-          color: omascale.dim
-          font.family: omascale.fontFamily
-          font.pixelSize: Style.font.caption
-          elide: Text.ElideRight
-        }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: tile.title
+        color: tile.hot ? omascale.accent : omascale.foreground
+        opacity: tile.on || tile.hot ? 1 : 0.7
+        font.family: omascale.fontFamily
+        font.pixelSize: Style.font.body
+        font.bold: true
       }
+    }
 
-      PanelActionButton {
-        iconText: "\u{F0437}"
-        tooltipText: strings.t("action.ping")
-        foreground: omascale.foreground
-        fontFamily: omascale.fontFamily
-        opacity: row.hot ? (row.peer.online ? 1 : 0.3) : 0
-        enabled: row.hot && row.peer.online
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: ts.ping(row.peer)
-      }
+    MouseArea {
+      id: tileMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onEntered: tile.hovered()
+      onClicked: tile.clicked()
+    }
 
-      PanelActionButton {
-        iconText: "\u{F018D}"
-        tooltipText: strings.t("action.ssh")
-        foreground: omascale.foreground
-        fontFamily: omascale.fontFamily
-        opacity: row.hot ? (row.peer.online && row.peer.host !== "" ? 1 : 0.3) : 0
-        enabled: row.hot && row.peer.online && row.peer.host !== ""
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: omascale.sshTo(row.peer)
-      }
-
-      PanelActionButton {
-        iconText: "\u{F018F}"
-        tooltipText: strings.t("action.copy")
-        foreground: omascale.foreground
-        fontFamily: omascale.fontFamily
-        opacity: row.hot ? (row.peer.ip !== "" ? 1 : 0.3) : 0
-        enabled: row.hot && row.peer.ip !== ""
-        Layout.alignment: Qt.AlignVCenter
-        onClicked: ts.copy(row.peer.ip)
-      }
+    PanelToolTip {
+      visible: tileMouse.containsMouse
+      fontFamily: omascale.fontFamily
+      text: (tile.on ? strings.t("pref.on") : strings.t("pref.off")).arg(tile.description)
     }
   }
 }
