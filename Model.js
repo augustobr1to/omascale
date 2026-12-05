@@ -114,6 +114,10 @@ function parsePeer(raw) {
     tx: num(raw && raw.TxBytes),
     lastSeen: parseTime(raw && raw.LastSeen),
     omarchy: looksLikeOmarchy(raw),
+    // The machine runs Tailscale SSH when it publishes host keys.
+    tailscaleSsh: !!raw && Array.isArray(raw.sshHostKeys) && raw.sshHostKeys.length > 0,
+    keyExpiry: parseTime(raw && raw.KeyExpiry),
+    expired: !!raw && raw.Expired === true,
     exitNode: raw && raw.ExitNode === true
   }
 }
@@ -129,7 +133,7 @@ function comparePeers(a, b) {
 function emptyStatus() {
   return {
     ok: false, backend: "", running: false, needsLogin: false, authUrl: "",
-    selfName: "", selfIp: "", tailnet: "", health: [], peers: []
+    selfName: "", selfIp: "", selfKeyExpiry: 0, selfExpired: false, tailnet: "", health: [], peers: []
   }
 }
 
@@ -148,7 +152,10 @@ function parseStatus(text) {
 
   if (data.Self) {
     out.selfName = peerName(data.Self)
-    out.selfIp = parsePeer(data.Self).ip
+    var self = parsePeer(data.Self)
+    out.selfIp = self.ip
+    out.selfKeyExpiry = self.keyExpiry
+    out.selfExpired = self.expired
   }
   if (data.CurrentTailnet && data.CurrentTailnet.Name) out.tailnet = str(data.CurrentTailnet.Name)
 
@@ -234,23 +241,101 @@ function age(lastSeenMs, nowMs) {
   return { unit: "days", count: Math.floor(hours / 24) }
 }
 
-function sshCommand(peer) {
+// A login name we are willing to put in front of an @ on a command line.
+function safeUser(value) {
+  var user = str(value, 32).trim()
+  return /^[A-Za-z_][A-Za-z0-9_.-]*$/.test(user) ? user : ""
+}
+
+function sshTarget(peer, user) {
   var host = peer ? safeHost(peer.host) : ""
-  if (host === "") return []
-  return ["omarchy-launch-tui", "--title=ssh " + host, "ssh", "--", host]
+  if (host === "") return ""
+  var name = safeUser(user)
+  return name !== "" ? name + "@" + host : host
 }
 
-// Gliff is Omarchy's remote desktop over SSH; it takes the host to reach.
-function gliffCommand(peer) {
-  var host = peer && peer.omarchy === true ? safeHost(peer.host) : ""
-  if (host === "") return []
-  return ["gliff", host]
+// mode "Auto" uses Tailscale SSH on machines that run it and OpenSSH on the
+// rest; "Tailscale" and "OpenSSH" force one.
+function sshCommand(peer, user, mode) {
+  var target = sshTarget(peer, user)
+  if (target === "") return []
+  var viaTailscale = mode === "Tailscale" || (mode !== "OpenSSH" && peer.tailscaleSsh === true)
+  var title = "--title=ssh " + safeHost(peer.host)
+  return viaTailscale
+    ? ["omarchy-launch-tui", title, "tailscale", "ssh", target]
+    : ["omarchy-launch-tui", title, "ssh", "--", target]
 }
 
-function pingCommand(peer) {
+// Machines marked by hand as running Gliff, from the `gliffHosts` setting:
+// a list, or names separated by commas or spaces.
+function parseMarks(setting) {
+  var raw = Array.isArray(setting) ? setting : str(setting, 4096).split(/[\s,]+/)
+  var marks = []
+  for (var i = 0; i < raw.length && marks.length < 64; i++) {
+    var name = str(raw[i], 63).toLowerCase()
+    if (/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name) && marks.indexOf(name) === -1) marks.push(name)
+  }
+  return marks
+}
+
+function toggleMark(marks, name) {
+  var list = parseMarks(marks)
+  var key = parseMarks([name])[0]
+  if (!key) return list
+  var at = list.indexOf(key)
+  if (at === -1) list.push(key)
+  else list.splice(at, 1)
+  return list
+}
+
+// Whether to offer Gliff on a machine: it looks like Omarchy, or it was
+// marked by hand. Tailscale tells other machines only the OS and the host
+// name, so there is nothing better to go on.
+function offersGliff(peer, marks) {
+  if (!peer || peer.os !== "linux") return false
+  return peer.omarchy === true || parseMarks(marks).indexOf(String(peer.name).toLowerCase()) !== -1
+}
+
+// Gliff is Omarchy's remote desktop over SSH; it takes [user@]host. Any
+// Linux machine may be tried: Gliff says so itself when the other side
+// lacks it.
+function gliffCommand(peer, user) {
+  if (!peer || peer.os !== "linux") return []
+  var target = sshTarget(peer, user)
+  return target === "" ? [] : ["gliff", target]
+}
+
+// A single ping sends three so NAT traversal can find the direct path; a
+// sweep of the whole tailnet sends two to stay quick.
+function pingCommand(peer, quick) {
   var ip = peer ? safeIp(peer.ip) : ""
   if (ip === "") return []
-  return ["tailscale", "ping", "--c", "3", "--timeout", "3s", "--until-direct=false", ip]
+  return quick
+    ? ["tailscale", "ping", "--c", "2", "--timeout", "2s", "--until-direct=false", ip]
+    : ["tailscale", "ping", "--c", "3", "--timeout", "3s", "--until-direct=false", ip]
+}
+
+// Fastest first; machines that didn't answer keep their order after them.
+function sortByLatency(peers, pings) {
+  var list = Array.isArray(peers) ? peers.slice() : []
+  var rank = function(p) {
+    var r = pings ? pings[p.id] : null
+    return r && r.ok ? r.ms : Infinity
+  }
+  var indexed = list.map(function(p, i) { return { p: p, i: i, ms: rank(p) } })
+  indexed.sort(function(a, b) { return a.ms !== b.ms ? a.ms - b.ms : a.i - b.i })
+  return indexed.map(function(e) { return e.p })
+}
+
+// Where a node key stands: "ok", "soon" (two weeks or less left) or
+// "expired". A key with no expiry date never expires.
+function keyStatus(expiryMs, expired, nowMs) {
+  if (expired === true) return { state: "expired", days: 0 }
+  if (!expiryMs) return { state: "ok", days: 0 }
+  var left = expiryMs - nowMs
+  if (left <= 0) return { state: "expired", days: 0 }
+  var days = Math.floor(left / 86400000)
+  return { state: days <= 14 ? "soon" : "ok", days: days }
 }
 
 // The machines to draw for a search query: every word must appear in the
@@ -304,8 +389,8 @@ function demo(kind) {
   else {
     status.Peer = {
       a: machine("d1", "omarchy-studio", "linux", "100.64.0.2", { Active: true, CurAddr: "203.0.113.20:41641", RxBytes: 48318382, TxBytes: 2516582 }),
-      b: machine("d2", "nas", "linux", "100.64.0.3", { Active: true, RxBytes: 913408, TxBytes: 120832 }),
-      c: machine("d3", "macbook", "macOS", "100.64.0.4", {}),
+      b: machine("d2", "nas", "linux", "100.64.0.3", { Active: true, RxBytes: 913408, TxBytes: 120832, sshHostKeys: ["ssh-ed25519 AAAA"] }),
+      c: machine("d3", "macbook", "macOS", "100.64.0.4", { KeyExpiry: new Date(Date.now() + 5.5 * 86400e3).toISOString() }),
       d: machine("d4", "pixel", "android", "100.64.0.5", { Online: false, LastSeen: new Date(Date.now() - 3 * 3600e3).toISOString() })
     }
   }
@@ -331,7 +416,9 @@ if (typeof module !== "undefined") {
     safeHost: safeHost, safeIp: safeIp, peerName: peerName, linkKind: linkKind,
     parsePeer: parsePeer, parseStatus: parseStatus, parsePrefs: parsePrefs,
     setCommand: setCommand, parsePing: parsePing, formatBytes: formatBytes,
-    age: age, sshCommand: sshCommand, gliffCommand: gliffCommand,
+    age: age, sshCommand: sshCommand, gliffCommand: gliffCommand, safeUser: safeUser,
+    parseMarks: parseMarks, toggleMark: toggleMark, offersGliff: offersGliff,
+    sortByLatency: sortByLatency, keyStatus: keyStatus,
     filterPeers: filterPeers, permissionDenied: permissionDenied, operatorCommand: operatorCommand, demo: demo, pingCommand: pingCommand
   }
 }

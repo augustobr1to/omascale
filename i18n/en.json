@@ -44,7 +44,7 @@
   "action.ssh": "SSH in a terminal (s)",
   "action.copy": "Copy IP (c)",
   "admin": "Open the admin console (a)",
-  "hint": "Enter ping · s SSH · g Gliff · c copy IP · t on/off",
+  "hint": "Enter ping · P ping all · s SSH · g Gliff · c copy IP",
   "tooltip.running": "Omascale: %1 · %2",
   "label.online": "%1/%2",
   "machines.loading": "Loading machines…",
@@ -62,5 +62,16 @@
   },
   "status.copied": "Copied to the clipboard",
   "status.operatorSet": "Done. Tailscale now takes changes from you.",
-  "operator.needed": "Tailscale refused the change: your user isn't its operator. Click here to allow it (asks for your password)."
+  "operator.needed": "Tailscale refused the change: your user isn't its operator. Click here to allow it (asks for your password).",
+  "sweep": "Ping all machines (Shift+P)",
+  "row.key": "Key",
+  "key.expired": "expired",
+  "key.today": "expires today",
+  "key.days": {
+    "one": "expires in %1 day",
+    "other": "expires in %1 days"
+  },
+  "key.self": "This machine's key: %1. Log in again to renew it.",
+  "status.marked": "Marked: the Gliff button now shows on this machine",
+  "status.unmarked": "Unmarked: the Gliff button is hidden again"
 }

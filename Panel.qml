@@ -13,8 +13,9 @@ import "Model.js" as Model
 // for link, latency and traffic), and a grid of tiles for the daemon
 // preferences.
 //
-// Keyboard: j/k or arrows move, Enter activates, p ping, s SSH, g Gliff,
-// c copy IP, / search, t on/off, r refresh, a admin console, Esc closes.
+// Keyboard: j/k or arrows move, Enter activates, p ping, P ping all, s SSH,
+// g Gliff, m mark for Gliff, c copy IP, / search, t on/off, r refresh,
+// a admin console, Esc closes.
 Panel {
   id: omascale
   moduleName: "augustobr1to.omascale"
@@ -39,12 +40,23 @@ Panel {
     { name: "shieldsUp", glyph: "\u{F0498}" }
   ]
   readonly property int adminIndex: 0
-  readonly property int powerIndex: 1
-  readonly property int firstPeer: 2
+  readonly property int sweepIndex: 1
+  readonly property int powerIndex: 2
+  readonly property int firstPeer: 3
   // The machines on screen: the search query's matches, capped so a huge
   // tailnet builds a screenful of rows rather than all of them.
   property string query: ""
-  readonly property var filtered: Model.filterPeers(ts.running ? ts.peers : [], query, 40)
+  // After "ping all" the list is ordered fastest first, until the panel
+  // closes. The order is taken once the sweep ends, so rows don't jump
+  // around while answers are still arriving.
+  property bool latencySorted: false
+  readonly property var orderedPeers: !ts.running ? []
+    : latencySorted ? Model.sortByLatency(ts.peers, ts.pings) : ts.peers
+  readonly property var filtered: Model.filterPeers(orderedPeers, query, 40)
+  // Machines marked by hand as running Gliff (the `gliffHosts` setting).
+  readonly property var marks: Model.parseMarks(setting("gliffHosts", ""))
+  // This machine's own key, checked against the clock of the last poll.
+  readonly property var selfKey: Model.keyStatus(ts.status.selfKeyExpiry, ts.status.selfExpired, now)
   readonly property var shownPeers: filtered.shown
   readonly property bool searchable: ts.running && ts.peers.length > 8
   readonly property int peerCount: shownPeers.length
@@ -98,6 +110,7 @@ Panel {
 
   function activate() {
     if (cursor === adminIndex) ts.openAdmin()
+    else if (cursor === sweepIndex) ts.pingAll(ts.peers)
     else if (cursor === powerIndex) ts.toggleRunning()
     else if (cursor < firstPref) ts.ping(selectedPeer)
     else ts.togglePref(prefs[cursor - firstPref].name)
@@ -109,10 +122,38 @@ Panel {
     close()
   }
 
+  // The button only shows on machines that offer Gliff, but the key works
+  // on any Linux machine: Gliff reports it itself when the other side
+  // doesn't have it.
   function gliffTo(peer) {
-    if (!peer || !peer.online || !peer.omarchy) return
+    if (!peer || !peer.online || peer.os !== "linux") return
     ts.gliff(peer)
     close()
+  }
+
+  // Applied locally first so the panel redraws on the keypress itself; the
+  // shell.json write comes back through the bar as the same value.
+  function persistSettings(values) {
+    var entry = { id: omascale.moduleName }
+    for (var existing in omascale.settings) if (existing !== "id") entry[existing] = omascale.settings[existing]
+    for (var key in values) entry[key] = values[key]
+    omascale.settings = entry
+    if (omascale.bar && omascale.bar.shell && typeof omascale.bar.shell.updateEntryInline === "function")
+      omascale.bar.shell.updateEntryInline(omascale.moduleName, entry)
+  }
+
+  // Mark or unmark a Linux machine as running Gliff, so its button shows.
+  function toggleMark(peer) {
+    if (!peer || peer.os !== "linux" || peer.omarchy) return
+    var next = Model.toggleMark(marks, peer.name)
+    persistSettings({ gliffHosts: next.join(", ") })
+    ts.flash(next.indexOf(peer.name.toLowerCase()) !== -1 ? "marked" : "unmarked")
+  }
+
+  function keyText(status) {
+    if (status.state === "expired") return strings.t("key.expired")
+    if (status.days < 1) return strings.t("key.today")
+    return strings.tn("key.days", status.days).arg(Commons.I18n.formatNumber(status.days))
   }
 
   function ensureVisible(item) {
@@ -150,7 +191,7 @@ Panel {
 
   function pingText(peer) {
     if (!peer) return ""
-    if (ts.pingingId === peer.id) return strings.t("ping.running")
+    if (ts.pingingIds[peer.id] === true) return strings.t("ping.running")
     var p = ts.pings[peer.id]
     if (!p) return ""
     if (!p.ok) return strings.t("ping.failed")
@@ -178,6 +219,7 @@ Panel {
   onOpenedChanged: if (opened) {
     cursorActive = false
     cursor = powerIndex
+    latencySorted = false
     if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   } else if (panel.loadedContent) {
@@ -194,6 +236,7 @@ Panel {
     demo: omascale.demoState
     peersWanted: omascale.labelMode === "Online" && !omascale.vertical
     onStatusChanged: omascale.now = Date.now()
+    onSweepFinished: omascale.latencySorted = true
   }
 
   ShellIpc {
@@ -226,6 +269,17 @@ Panel {
     function status(): string { return ts.status.backend || "unknown" }
     // Ping a machine by name, for scripts and key bindings. Needs the
     // machine list, so it answers "unknown" until the panel has been opened.
+    // Mark or unmark a Linux machine as running Gliff, by name.
+    function mark(name: string): string {
+      for (var i = 0; i < ts.peers.length; i++) {
+        if (ts.peers[i].name === name) {
+          omascale.toggleMark(ts.peers[i])
+          return Model.offersGliff(ts.peers[i], omascale.marks) ? "gliff shown" : "gliff hidden"
+        }
+      }
+      return "unknown"
+    }
+    function pingAll(): string { ts.pingAll(ts.peers); return ts.sweeping ? "ok" : "nothing to ping" }
     function ping(name: string): string {
       for (var i = 0; i < ts.peers.length; i++) {
         if (ts.peers[i].name === name) { ts.ping(ts.peers[i]); return "ok" }
@@ -282,6 +336,8 @@ Panel {
       onCloseRequested: omascale.close()
       onTabRequested: function(direction) { omascale.switchPanel(direction) }
       onTextKey: function(t) {
+        // Shift+P sweeps the tailnet; plain p pings the selected machine.
+        if (t === "P") { ts.pingAll(ts.peers); return }
         var k = t.toLowerCase()
         if (k === "t") ts.toggleRunning()
         else if (k === "r") ts.refresh()
@@ -289,6 +345,7 @@ Panel {
         else if (k === "p") ts.ping(omascale.selectedPeer)
         else if (k === "s") omascale.sshTo(omascale.selectedPeer)
         else if (k === "g") omascale.gliffTo(omascale.selectedPeer)
+        else if (k === "m") omascale.toggleMark(omascale.selectedPeer)
         else if (k === "c" && omascale.selectedPeer) ts.copy(omascale.selectedPeer.ip)
         else if (k === "/" && search.visible) search.forceActiveFocus()
       }
@@ -341,6 +398,17 @@ Panel {
                   onClicked: ts.openAdmin()
                 }
 
+                HeroButton {
+                  visible: ts.running
+                  fontFamily: omascale.fontFamily
+                  glyph: "\u{F0437}"
+                  tooltip: strings.t("sweep")
+                  opacity: ts.sweeping ? 0.5 : 1
+                  hasCursor: omascale.cursorActive && omascale.cursor === omascale.sweepIndex
+                  onHovered: omascale.hoverAt(omascale.sweepIndex)
+                  onClicked: ts.pingAll(ts.peers)
+                }
+
                 PowerButton {
                   visible: ts.installed
                   on: ts.running
@@ -363,6 +431,19 @@ Panel {
             text: ts.flashKey !== "" ? strings.t("status." + ts.flashKey)
               : ts.lastError !== "" ? ts.lastError : ts.status.health.join("\n")
             color: ts.flashKey === "" && ts.lastError !== "" ? omascale.urgent : omascale.dim
+            font.family: omascale.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
+          // This machine's own key is about to lapse, which would drop it
+          // off the tailnet until someone logs in again.
+          Text {
+            width: parent.width
+            visible: ts.installed && omascale.selfKey.state !== "ok"
+            textFormat: Text.PlainText
+            text: strings.t("key.self").arg(omascale.keyText(omascale.selfKey))
+            color: omascale.urgent
             font.family: omascale.fontFamily
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
@@ -537,6 +618,7 @@ Panel {
     readonly property bool lit: hasCursor || headMouse.containsMouse
     readonly property string ping: omascale.pingText(peer)
     readonly property string traffic: omascale.trafficText(peer)
+    readonly property var key: Model.keyStatus(peer.keyExpiry, peer.expired, omascale.now)
 
     width: parent ? parent.width : 0
     spacing: Style.space(8)
@@ -603,7 +685,7 @@ Panel {
 
         // Remote desktop, offered only on machines that look like Omarchy.
         PanelActionButton {
-          visible: block.peer.omarchy
+          visible: Model.offersGliff(block.peer, omascale.marks)
           iconText: ""
           fontFamily: "omarchy"
           tooltipText: strings.t("action.gliff")
@@ -670,6 +752,13 @@ Panel {
       label: strings.t("row.traffic")
       value: block.traffic
     }
+
+    ValueRow {
+      visible: block.key.state !== "ok"
+      label: strings.t("row.key")
+      value: omascale.keyText(block.key)
+      alarming: true
+    }
   }
 
   // The hero's power square. Like HeroButton, but it holds the accent while
@@ -721,6 +810,7 @@ Panel {
     property string label: ""
     property string value: ""
     property real fraction: 0
+    property bool alarming: false
     width: parent ? parent.width : 0
     implicitHeight: Math.max(rowLabel.implicitHeight, rowValue.implicitHeight)
 
@@ -767,7 +857,7 @@ Panel {
       horizontalAlignment: Text.AlignRight
       textFormat: Text.PlainText
       text: valueRow.value
-      color: omascale.dim
+      color: valueRow.alarming ? omascale.urgent : omascale.dim
       font.family: omascale.fontFamily
       font.pixelSize: Style.font.bodySmall
       elide: Text.ElideRight

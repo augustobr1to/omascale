@@ -70,20 +70,67 @@ test("host validation rejects option and shell shapes", () => {
 
 test("ssh and ping commands are argv lists", () => {
   const p = M.parsePeer(peer())
-  assert.deepEqual([...M.sshCommand(p)], ["omarchy-launch-tui", "--title=ssh box.tail.ts.net", "ssh", "--", "box.tail.ts.net"])
+  assert.deepEqual([...M.sshCommand(p, "", "Auto")], ["omarchy-launch-tui", "--title=ssh box.tail.ts.net", "ssh", "--", "box.tail.ts.net"])
   assert.deepEqual([...M.pingCommand(p)].slice(-1), ["100.64.0.2"])
 })
 
-test("gliff is offered only on Omarchy machines", () => {
+test("gliff shows on Omarchy machines and on ones marked by hand", () => {
   const omarchy = M.parsePeer(peer({ HostName: "omarchy-desk", DNSName: "omarchy-desk.t.ts.net." }))
-  assert.equal(omarchy.omarchy, true)
-  assert.deepEqual([...M.gliffCommand(omarchy)], ["gliff", "omarchy-desk.t.ts.net"])
-  assert.equal(M.parsePeer(peer()).omarchy, false)
-  assert.deepEqual([...M.gliffCommand(M.parsePeer(peer()))], [])
-  // An iPhone someone named "omarchy" is not an Omarchy machine.
-  assert.equal(M.parsePeer(peer({ HostName: "omarchy", OS: "iOS" })).omarchy, false)
-  // A forged flag with an unsafe host still yields no command.
-  assert.deepEqual([...M.gliffCommand({ omarchy: true, host: "-oProxyCommand=x" })], [])
+  assert.equal(M.offersGliff(omarchy, ""), true)
+  assert.deepEqual([...M.gliffCommand(omarchy, "")], ["gliff", "omarchy-desk.t.ts.net"])
+  assert.deepEqual([...M.gliffCommand(omarchy, "ana")], ["gliff", "ana@omarchy-desk.t.ts.net"])
+  const box = M.parsePeer(peer())
+  assert.equal(M.offersGliff(box, ""), false)
+  assert.equal(M.offersGliff(box, "nas, BOX"), true)
+  // An iPhone someone named "omarchy" is not offered Gliff, marked or not.
+  const phone = M.parsePeer(peer({ HostName: "omarchy", DNSName: "omarchy.t.ts.net.", OS: "iOS" }))
+  assert.equal(M.offersGliff(phone, "omarchy"), false)
+  assert.deepEqual([...M.gliffCommand(phone, "")], [])
+  // An unsafe host or user never reaches the command line.
+  assert.deepEqual([...M.gliffCommand({ os: "linux", host: "-oProxyCommand=x" }, "")], [])
+  assert.deepEqual([...M.gliffCommand(omarchy, "x; rm -rf ~")], ["gliff", "omarchy-desk.t.ts.net"])
+})
+
+test("marks are parsed from the setting and toggled by name", () => {
+  assert.deepEqual([...M.parseMarks("nas, Studio  bad!name -x")], ["nas", "studio"])
+  assert.deepEqual([...M.parseMarks(["a", "a", 7])], ["a", "7"])
+  assert.deepEqual([...M.toggleMark("nas", "studio")], ["nas", "studio"])
+  assert.deepEqual([...M.toggleMark("nas, studio", "NAS")], ["studio"])
+  assert.deepEqual([...M.toggleMark("nas", "bad name")], ["nas"])
+})
+
+test("ssh picks Tailscale SSH where the machine runs it, and takes a user", () => {
+  const plain = M.parsePeer(peer())
+  const ts = M.parsePeer(peer({ sshHostKeys: ["ssh-ed25519 AAAA"] }))
+  assert.equal(ts.tailscaleSsh, true)
+  assert.deepEqual([...M.sshCommand(plain, "", "Auto")].slice(2), ["ssh", "--", "box.tail.ts.net"])
+  assert.deepEqual([...M.sshCommand(ts, "", "Auto")].slice(2), ["tailscale", "ssh", "box.tail.ts.net"])
+  assert.deepEqual([...M.sshCommand(ts, "", "OpenSSH")].slice(2), ["ssh", "--", "box.tail.ts.net"])
+  assert.deepEqual([...M.sshCommand(plain, "ana", "Tailscale")].slice(2), ["tailscale", "ssh", "ana@box.tail.ts.net"])
+  for (const bad of ["-oProxyCommand=x", "a b", "a@b", "$(id)"]) assert.equal(M.safeUser(bad), "", bad)
+})
+
+test("a sweep pings quicker, and results sort fastest first", () => {
+  const p = M.parsePeer(peer())
+  assert.ok([...M.pingCommand(p, true)].includes("2"))
+  assert.ok([...M.pingCommand(p, false)].includes("3"))
+  const list = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]
+  const pings = { a: { ok: true, ms: 40 }, b: { ok: false, ms: 0 }, d: { ok: true, ms: 9 } }
+  assert.deepEqual([...M.sortByLatency(list, pings)].map((x) => x.id), ["d", "a", "b", "c"])
+  assert.equal(list[0].id, "a")
+})
+
+test("key expiry warns two weeks ahead", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z")
+  const day = 86400e3
+  assert.equal(M.keyStatus(0, false, now).state, "ok")
+  assert.equal(M.keyStatus(now + 90 * day, false, now).state, "ok")
+  assert.deepEqual({ ...M.keyStatus(now + 5.5 * day, false, now) }, { state: "soon", days: 5 })
+  assert.equal(M.keyStatus(now + 3600e3, false, now).days, 0)
+  assert.equal(M.keyStatus(now - day, false, now).state, "expired")
+  assert.equal(M.keyStatus(now + 90 * day, true, now).state, "expired")
+  const s = M.parseStatus(JSON.stringify({ BackendState: "Running", Self: peer({ KeyExpiry: "2026-12-10T12:00:00Z" }) }))
+  assert.equal(M.keyStatus(s.selfKeyExpiry, s.selfExpired, now).state, "soon")
 })
 
 test("ping takes the last reply", () => {

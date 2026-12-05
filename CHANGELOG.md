@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Ping all: a header button or `Shift+P` measures every online machine, four at a time, then orders the list fastest first.
+- SSH uses Tailscale SSH on machines that run it. New settings: `sshUser` and `sshMode`.
+- Gliff: press `m` to mark a Linux machine so its Gliff button shows (saved in `gliffHosts`). `g` now works on any Linux machine, and Gliff takes the `sshUser` too.
+- Key expiry: a machine whose key expires within two weeks, or already has, says so. So does the panel for this machine's own key.
+- New command: `pingAll`.
+
 ## 1.0.0
 
 First release.

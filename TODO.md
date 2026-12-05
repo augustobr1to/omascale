@@ -17,15 +17,12 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 
 ## Tailscale features nobody covers yet
 
-- [ ] **Detect Omarchy for real**: the Gliff action appears on Linux machines whose host name contains "omarchy". Probe for `gliff-server` over SSH instead, and let the user mark machines by hand.
-- [ ] **Gliff options**: user name, `--headless`, and which remote output to mirror.
-- [ ] **Tailscale SSH**: use `tailscale ssh` when the target has it enabled, and let the user set the SSH user name.
-- [ ] **Ping all**: measure every online machine in one go and sort by latency.
+- [ ] **Gliff options**: `--headless`, and which remote output to mirror.
 - [ ] **Continuous latency**: an optional sparkline for the selected machine.
 - [ ] **Serve and Funnel**: show what this machine is sharing, and stop it.
 - [ ] **Advertise**: offer this machine as an exit node or subnet router.
 - [ ] **Netcheck**: show the nearest DERP region, UDP status and NAT type from `tailscale netcheck`.
-- [ ] **Key expiry**: warn when this machine's key or another machine's is about to expire.
+- [ ] **Key expiry on the bar**: the warning only shows inside the panel; put a badge on the icon too.
 - [ ] **Machine details**: OS version, tags, owner, creation date and advertised routes.
 - [ ] **Update notice**: show when a newer Tailscale client is available.
 - [ ] **Notifications**: optionally announce when a chosen machine comes online or goes offline.
@@ -34,6 +31,6 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 ## Project
 
 - [ ] **QML lint in CI**: CI runs the Node tests only; nothing there loads the QML.
-- [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, and the Gliff and SSH buttons.
+- [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, the Gliff and SSH buttons, and the latency sort with more than one machine answering.
 
 - [ ] **Shared service**: with several monitors, each bar runs its own polling; share one.

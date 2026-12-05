@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "augustobr1to.omascale",
   "name": "Omascale",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "augustobr1to",
   "license": "MIT",
   "description": "Tailscale in the Omarchy bar: on/off, daemon preferences, and how each machine is reached (direct or relayed), with ping, SSH and copy.",
@@ -20,7 +20,10 @@
     "defaultSection": "right",
     "defaults": {
       "refreshIntervalSec": 30,
-      "label": "Off"
+      "label": "Off",
+      "sshUser": "",
+      "sshMode": "Auto",
+      "gliffHosts": ""
     },
     "schema": [
       {
@@ -45,6 +48,32 @@
         "max": 3600,
         "step": 5,
         "defaultValue": 30
+      },
+      {
+        "key": "sshUser",
+        "type": "string",
+        "label": "SSH user name",
+        "defaultValue": "",
+        "description": "Log in as this user for SSH and Gliff. Empty uses your local user name."
+      },
+      {
+        "key": "sshMode",
+        "type": "enum",
+        "label": "SSH client",
+        "options": [
+          "Auto",
+          "OpenSSH",
+          "Tailscale"
+        ],
+        "defaultValue": "Auto",
+        "description": "Auto uses Tailscale SSH on machines that run it and OpenSSH on the rest."
+      },
+      {
+        "key": "gliffHosts",
+        "type": "string",
+        "label": "Machines with Gliff",
+        "defaultValue": "",
+        "description": "Names of Linux machines to show the Gliff button on, separated by commas. Press m on a machine in the panel to add or remove it."
       }
     ]
   }

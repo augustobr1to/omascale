@@ -46,12 +46,16 @@ Item {
   // A short confirmation ("copied"), by key; the panel translates it.
   property string flashKey: ""
 
-  // Pings in flight and their latest result, by peer id.
+  // The latest ping result by peer id, and the ids queued or in flight.
   property var pings: ({})
-  property string pingingId: ""
-  // Exit and stream-finished have no guaranteed order, so the ping keeps
-  // the id it was started for apart from the "in flight" flag.
-  property string pingTarget: ""
+  property var pingingIds: ({})
+  property var _pingQueue: []
+  // True from "ping all" until its last answer lands.
+  property bool sweeping: false
+  signal sweepFinished()
+
+  readonly property string sshUser: Model.safeUser(settings ? settings.sshUser : "")
+  readonly property string sshMode: String((settings && settings.sshMode) || "Auto")
   property string actionStderr: ""
   property bool actionStderrDone: false
   property int actionExit: -1
@@ -103,6 +107,7 @@ Item {
     publishPeers(status.peers)
     prefs = Model.parsePrefs(canned.prefs)
     pings = canned.pings
+    pingingIds = ({})
   }
 
   function refresh() {
@@ -178,22 +183,75 @@ Item {
     operatorProc.running = true
   }
 
+  function setPinging(id, on) {
+    var next = {}
+    for (var k in pingingIds) if (k !== id) next[k] = true
+    if (on) next[id] = true
+    pingingIds = next
+  }
+
+  function enqueuePing(peer, quick, front) {
+    var command = Model.pingCommand(peer, quick)
+    if (demoing || command.length === 0 || pingingIds[peer.id] === true) return false
+    var job = { id: peer.id, command: command }
+    var queue = _pingQueue.slice()
+    if (front) queue.unshift(job)
+    else queue.push(job)
+    _pingQueue = queue
+    setPinging(peer.id, true)
+    return true
+  }
+
+  // One machine, three pings, ahead of anything a sweep has queued.
   function ping(peer) {
-    var command = Model.pingCommand(peer)
-    if (demoing || command.length === 0 || pingProc.running) return
-    pingingId = peer.id
-    pingTarget = peer.id
-    pingProc.command = command
-    pingProc.running = true
+    if (enqueuePing(peer, false, true)) pumpPings()
+  }
+
+  // Every online machine in the list, a few at a time.
+  function pingAll(list) {
+    if (demoing || sweeping) return
+    var queued = 0
+    for (var i = 0; i < list.length && queued < 60; i++) {
+      if (list[i].online && enqueuePing(list[i], true, false)) queued++
+    }
+    if (queued === 0) return
+    sweeping = true
+    pumpPings()
+  }
+
+  function pumpPings() {
+    for (var i = 0; i < pingers.count; i++) {
+      if (_pingQueue.length === 0) break
+      var worker = pingers.objectAt(i)
+      if (!worker || worker.busy) continue
+      var queue = _pingQueue.slice()
+      var job = queue.shift()
+      _pingQueue = queue
+      worker.start(job.id, job.command)
+    }
+    pingWatchdog.restart()
+  }
+
+  function pingFinished(id, output) {
+    var next = {}
+    for (var k in pings) next[k] = pings[k]
+    next[id] = Model.parsePing(output)
+    pings = next
+    setPinging(id, false)
+    pumpPings()
+    if (sweeping && Object.keys(pingingIds).length === 0) {
+      sweeping = false
+      sweepFinished()
+    }
   }
 
   function ssh(peer) {
-    var command = Model.sshCommand(peer)
+    var command = Model.sshCommand(peer, sshUser, sshMode)
     if (!demoing && command.length > 0) Quickshell.execDetached(command)
   }
 
   function gliff(peer) {
-    var command = Model.gliffCommand(peer)
+    var command = Model.gliffCommand(peer, sshUser)
     if (!demoing && command.length > 0) Quickshell.execDetached(command)
   }
 
@@ -343,17 +401,70 @@ Item {
     }
   }
 
-  Process {
-    id: pingProc
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        var next = {}
-        for (var k in root.pings) next[k] = root.pings[k]
-        next[root.pingTarget] = Model.parsePing(text)
-        root.pings = next
+  // Four pings at a time: enough to sweep a tailnet in seconds without
+  // flooding it.
+  Instantiator {
+    id: pingers
+    model: 4
+    delegate: Process {
+      id: worker
+      property string target: ""
+      property bool busy: false
+      // Exit and stream-finished have no guaranteed order; the worker is
+      // free again only when both have arrived.
+      property bool gotExit: false
+      property bool gotOutput: false
+      property string output: ""
+
+      function start(id, command) {
+        target = id
+        busy = true
+        gotExit = false
+        gotOutput = false
+        output = ""
+        worker.command = command
+        worker.running = true
+      }
+
+      function settle() {
+        if (!busy || !gotExit || !gotOutput) return
+        busy = false
+        root.pingFinished(target, output)
+      }
+
+      // A ping that never returned counts as no reply.
+      function abandon() {
+        if (!busy) return
+        if (running) running = false
+        busy = false
+        root.pingFinished(target, "")
+      }
+
+      stdout: StdioCollector {
+        waitForEnd: true
+        onStreamFinished: {
+          worker.output = String(text || "")
+          worker.gotOutput = true
+          worker.settle()
+        }
+      }
+      onExited: {
+        gotExit = true
+        settle()
       }
     }
-    onExited: root.pingingId = ""
+  }
+
+  // A ping takes ten seconds at the very most. Anything still marked busy
+  // well past that is stuck, and would hold its slot forever.
+  Timer {
+    id: pingWatchdog
+    interval: 20000
+    onTriggered: {
+      for (var i = 0; i < pingers.count; i++) {
+        var worker = pingers.objectAt(i)
+        if (worker && worker.busy) worker.abandon()
+      }
+    }
   }
 }

@@ -15,7 +15,7 @@ const dynamic = [
   "pref.acceptRoutes", "pref.acceptDns", "pref.shieldsUp",
   "pref.acceptRoutes.description", "pref.acceptDns.description", "pref.shieldsUp.description",
   "offline.minutes", "offline.hours", "offline.days",
-  "status.copied", "status.operatorSet"
+  "status.copied", "status.operatorSet", "status.marked", "status.unmarked"
 ]
 
 const placeholders = (value) => {
