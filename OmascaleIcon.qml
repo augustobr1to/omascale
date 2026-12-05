@@ -3,12 +3,12 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// The Omascale mark: three machines joined in a mesh. Drawn with plain
-// rectangles rather than a font glyph or SVG so it stays crisp at bar size
-// and takes the theme color.
+// The Tailscale mark, drawn the way Omarchy's own Tailscale widget draws it:
+// a 3x3 dot grid with the inactive dots faded, as plain rectangles so it
+// stays crisp at bar size and takes the theme color.
 //
-//   connected   three solid nodes, joined
-//   off         the links drop away and the nodes fade
+//   connected   the mark as it is
+//   off         a slash across it
 //   warning     a badge in the corner (the device needs logging in)
 Item {
   id: root
@@ -24,20 +24,29 @@ Item {
   implicitWidth: iconSize
   implicitHeight: iconSize
 
-  readonly property real node: Math.max(3, Math.round(iconSize * 0.3))
-  readonly property real stroke: Math.max(1, Math.round(iconSize * 0.09))
-  // Node centers: one on top, two along the bottom.
-  readonly property point nodeTop: Qt.point(iconSize / 2, node / 2)
-  readonly property point nodeLeft: Qt.point(node / 2, iconSize - node / 2)
-  readonly property point nodeRight: Qt.point(iconSize - node / 2, iconSize - node / 2)
+  readonly property real dotSize: Math.max(2, root.iconSize * 0.24)
+  readonly property real mid: (root.iconSize - dotSize) / 2
+  readonly property real end: root.iconSize - dotSize
 
-  Link { from: root.nodeTop; to: root.nodeLeft }
-  Link { from: root.nodeTop; to: root.nodeRight }
-  Link { from: root.nodeLeft; to: root.nodeRight }
+  Dot { x: 0; y: 0; opacity: 0.24 }
+  Dot { x: root.mid; y: 0; opacity: 0.24 }
+  Dot { x: root.end; y: 0; opacity: 0.24 }
+  Dot { x: 0; y: root.mid; opacity: 1.0 }
+  Dot { x: root.mid; y: root.mid; opacity: 1.0 }
+  Dot { x: root.end; y: root.mid; opacity: 1.0 }
+  Dot { x: 0; y: root.end; opacity: 0.24 }
+  Dot { x: root.mid; y: root.end; opacity: 1.0 }
+  Dot { x: root.end; y: root.end; opacity: 0.24 }
 
-  Node { at: root.nodeTop }
-  Node { at: root.nodeLeft }
-  Node { at: root.nodeRight }
+  Rectangle {
+    visible: !root.connected && !root.warning
+    anchors.centerIn: parent
+    width: parent.width * 1.22
+    height: Math.max(2, parent.height * 0.14)
+    radius: height / 2
+    color: root.color
+    rotation: -45
+  }
 
   BorderSurface {
     visible: root.warning
@@ -60,31 +69,10 @@ Item {
     }
   }
 
-  component Node: Rectangle {
-    property point at
-    x: at.x - width / 2
-    y: at.y - height / 2
-    width: root.node
-    height: root.node
+  component Dot: Rectangle {
+    width: root.dotSize
+    height: root.dotSize
     radius: width / 2
     color: root.color
-    opacity: root.connected ? 1 : 0.45
-    Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
-  }
-
-  component Link: Rectangle {
-    property point from
-    property point to
-    readonly property real dx: to.x - from.x
-    readonly property real dy: to.y - from.y
-    width: Math.sqrt(dx * dx + dy * dy)
-    height: root.stroke
-    x: (from.x + to.x) / 2 - width / 2
-    y: (from.y + to.y) / 2 - height / 2
-    rotation: Math.atan2(dy, dx) * 180 / Math.PI
-    antialiasing: true
-    color: root.color
-    opacity: root.connected ? 0.85 : 0
-    Behavior on opacity { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
   }
 }

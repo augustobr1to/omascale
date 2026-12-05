@@ -2,7 +2,7 @@
 
 Tailscale in the [Omarchy](https://omarchy.org) bar, focused on how each machine is reached.
 
-- **Bar icon**: a three-machine mesh, drawn natively in the theme color, with nothing beside it. The links drop away and it dims when Tailscale is off, and it gets a badge when the device needs logging in. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
+- **Bar icon**: the Tailscale mark, drawn natively in the theme color like Omarchy's own widget, with nothing beside it. It dims and gets a slash when Tailscale is off, and a badge when the device needs logging in. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
 - **Header**: the name, this machine and its IP, and two buttons: open the admin console, and turn Tailscale on or off (or log in when the device needs authorizing).
 - **Machines**: one block each, with how traffic gets there right now (direct with the endpoint, relayed through a DERP region or a peer, or idle), a latency bar after a ping, the traffic so far, and when an offline machine was last seen. Direct machines sort first.
 - **Quick actions** on each machine: **Gliff** remote desktop (on machines that look like Omarchy), **SSH** in a terminal, **ping** (`tailscale ping` latency and route), and **copy IP**.
