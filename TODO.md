@@ -31,6 +31,6 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 - [ ] **Panel during a Gliff session**: the panel reported itself open but didn't appear while a Gliff window had focus. Find out whether any bar panel can show then.
 
 - [ ] **QML lint in CI**: CI runs the Node tests only; nothing there loads the QML.
-- [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, the Gliff and SSH buttons, the keys and clicks of the copy chooser and details (only the commands were tried), and the latency sort with more than one machine answering.
+- [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, the SSH button, the keys and clicks of the copy chooser and details (only the commands were tried), and the latency sort with more than one machine answering.
 
 - [ ] **Shared service**: with several monitors, each bar runs its own polling; share one.
