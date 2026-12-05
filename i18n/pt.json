@@ -3,7 +3,7 @@
   "tooltip.login": "Tailscale precisa que você faça login",
   "meta.running": "%1 · %2",
   "meta.stopped": "Desconectado",
-  "meta.login": "Sem login. Use o botão para entrar.",
+  "meta.login": "Sem login",
   "meta.missing": "Tailscale não está instalado",
   "power.on": "Ligar o Tailscale (t)",
   "power.off": "Desligar o Tailscale (t)",
@@ -50,5 +50,14 @@
   "pref.off": "Desligado: %1",
   "row.link": "Conexão",
   "row.latency": "Latência",
-  "row.traffic": "Tráfego"
+  "row.traffic": "Tráfego",
+  "search.placeholder": "Buscar máquinas (/)",
+  "machines.noMatch": "Nenhuma máquina encontrada",
+  "machines.more": {
+    "one": "Mais %1 máquina. Busque para encontrá-la.",
+    "other": "Mais %1 máquinas. Busque para filtrar."
+  },
+  "status.copied": "Copiado para a área de transferência",
+  "status.operatorSet": "Pronto. O Tailscale agora aceita suas alterações.",
+  "operator.needed": "O Tailscale recusou a alteração: seu usuário não é o operador. Clique aqui para permitir (pede sua senha)."
 }

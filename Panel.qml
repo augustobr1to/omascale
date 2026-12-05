@@ -14,7 +14,7 @@ import "Model.js" as Model
 // preferences.
 //
 // Keyboard: j/k or arrows move, Enter activates, p ping, s SSH, g Gliff,
-// c copy IP, t on/off, r refresh, a admin console, Esc closes.
+// c copy IP, / search, t on/off, r refresh, a admin console, Esc closes.
 Panel {
   id: omascale
   moduleName: "augustobr1to.omascale"
@@ -41,14 +41,23 @@ Panel {
   readonly property int adminIndex: 0
   readonly property int powerIndex: 1
   readonly property int firstPeer: 2
-  readonly property int peerCount: ts.running ? ts.peers.length : 0
+  // The machines on screen: the search query's matches, capped so a huge
+  // tailnet builds a screenful of rows rather than all of them.
+  property string query: ""
+  readonly property var filtered: Model.filterPeers(ts.running ? ts.peers : [], query, 40)
+  readonly property var shownPeers: filtered.shown
+  readonly property bool searchable: ts.running && ts.peers.length > 8
+  readonly property int peerCount: shownPeers.length
+  // Canned data instead of the real tailnet: "connected", "off", "login" or
+  // "large".
+  property string demoState: ""
   readonly property int firstPref: firstPeer + peerCount
   readonly property int lastIndex: firstPref + prefs.length - 1
   property int cursor: powerIndex
   property bool cursorActive: false
   property real now: Date.now()
 
-  readonly property var selectedPeer: cursor >= firstPeer && cursor < firstPref ? ts.peers[cursor - firstPeer] : null
+  readonly property var selectedPeer: cursor >= firstPeer && cursor < firstPref ? shownPeers[cursor - firstPeer] : null
 
   // The bar shows the icon alone by default; the name lives in the panel.
   // The widget's `label` setting can put text beside the icon: this machine's
@@ -171,6 +180,10 @@ Panel {
     cursor = powerIndex
     if (panel.loadedContent) panel.loadedContent.flick.contentY = 0
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
+  } else if (panel.loadedContent) {
+    // A query must not survive the panel: reopening to a silently filtered
+    // list looks like machines are missing.
+    panel.loadedContent.search.text = ""
   }
   onLastIndexChanged: if (cursor > lastIndex) cursor = lastIndex
 
@@ -178,6 +191,7 @@ Panel {
     id: ts
     settings: omascale.settings
     panelOpen: omascale.opened
+    demo: omascale.demoState
     peersWanted: omascale.labelMode === "Online" && !omascale.vertical
     onStatusChanged: omascale.now = Date.now()
   }
@@ -191,6 +205,24 @@ Panel {
     function toggle(): void { omascale.toggle() }
     function refresh(): string { ts.refresh(); return "ok" }
     function toggleTailscale(): string { ts.toggleRunning(); return "ok" }
+    function up(): string { ts.setRunning(true); return "ok" }
+    function down(): string { ts.setRunning(false); return "ok" }
+    // set acceptRoutes|acceptDns|shieldsUp true|false
+    function set(name: string, value: string): string {
+      if (value !== "true" && value !== "false") return "value must be true or false"
+      return ts.setPref(name, value === "true") ? "ok" : "refused"
+    }
+    // demo connected|off|login|large shows canned data; demo "" goes back to real.
+    function demo(kind: string): string {
+      omascale.demoState = ["connected", "off", "login", "large"].indexOf(kind) !== -1 ? kind : ""
+      return omascale.demoState || "real"
+    }
+    // Filter the machine list, as typing in the search field does.
+    function search(text: string): string {
+      omascale.query = text
+      if (panel.loadedContent) panel.loadedContent.search.text = text
+      return String(omascale.peerCount)
+    }
     function status(): string { return ts.status.backend || "unknown" }
     // Ping a machine by name, for scripts and key bindings. Needs the
     // machine list, so it answers "unknown" until the panel has been opened.
@@ -241,6 +273,8 @@ Panel {
     content: PanelKeyCatcher {
       id: keys
       property alias flick: flick
+      property alias search: search
+      blocked: search.activeFocus
       anchors.fill: parent
       implicitHeight: column.implicitHeight
       onMoveRequested: function(dx, dy) { omascale.moveCursor(dx, dy) }
@@ -256,6 +290,7 @@ Panel {
         else if (k === "s") omascale.sshTo(omascale.selectedPeer)
         else if (k === "g") omascale.gliffTo(omascale.selectedPeer)
         else if (k === "c" && omascale.selectedPeer) ts.copy(omascale.selectedPeer.ip)
+        else if (k === "/" && search.visible) search.forceActiveFocus()
       }
 
       Flickable {
@@ -306,10 +341,9 @@ Panel {
                   onClicked: ts.openAdmin()
                 }
 
-                HeroButton {
+                PowerButton {
                   visible: ts.installed
-                  fontFamily: omascale.fontFamily
-                  glyph: "\u{F0425}"
+                  on: ts.running
                   tooltip: omascale.powerHint
                   opacity: ts.busy ? 0.5 : 1
                   hasCursor: omascale.cursorActive && omascale.cursor === omascale.powerIndex
@@ -320,15 +354,51 @@ Panel {
             }
           }
 
+          // One status line: a confirmation, else an error, else whatever
+          // Tailscale's own health check is warning about.
           Text {
             width: parent.width
             visible: text !== ""
             textFormat: Text.PlainText
-            text: ts.lastError !== "" ? ts.lastError : ts.status.health.join("\n")
-            color: ts.lastError !== "" ? omascale.urgent : omascale.dim
+            text: ts.flashKey !== "" ? strings.t("status." + ts.flashKey)
+              : ts.lastError !== "" ? ts.lastError : ts.status.health.join("\n")
+            color: ts.flashKey === "" && ts.lastError !== "" ? omascale.urgent : omascale.dim
             font.family: omascale.fontFamily
             font.pixelSize: Style.font.bodySmall
             wrapMode: Text.WordWrap
+          }
+
+          // Tailscale refused a change because this user isn't its operator.
+          // One click asks polkit to fix that.
+          Rectangle {
+            id: operatorRow
+            visible: ts.needsOperator
+            width: parent.width
+            implicitHeight: operatorText.implicitHeight + Style.space(20)
+            radius: Style.cornerRadius
+            color: Util.alpha(omascale.urgent, operatorMouse.containsMouse ? 0.22 : 0.12)
+
+            Text {
+              id: operatorText
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              anchors.margins: Style.space(12)
+              textFormat: Text.PlainText
+              text: strings.t("operator.needed")
+              color: omascale.foreground
+              font.family: omascale.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
+            }
+
+            MouseArea {
+              id: operatorMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: ts.fixOperator()
+            }
           }
 
           PanelSeparator { foreground: omascale.foreground; visible: ts.running }
@@ -343,15 +413,66 @@ Panel {
             font.pixelSize: Style.font.bodySmall
           }
 
+          TextField {
+            id: search
+            visible: omascale.searchable
+            width: parent.width
+            foreground: omascale.foreground
+            placeholderText: strings.t("search.placeholder")
+            // The field can disappear while a query is typed; a filter with
+            // no visible box would look like missing machines.
+            onVisibleChanged: if (!visible && text !== "") text = ""
+            onTextChanged: {
+              omascale.query = text
+              flick.contentY = 0
+            }
+            onAccepted: {
+              if (omascale.peerCount > 0) omascale.hoverAt(omascale.firstPeer)
+              keys.forceActiveFocus()
+            }
+            Keys.onPressed: function(event) {
+              if (event.key === Qt.Key_Down || event.key === Qt.Key_Up) {
+                if (event.key === Qt.Key_Down && omascale.peerCount > 0) omascale.hoverAt(omascale.firstPeer)
+                keys.forceActiveFocus()
+                event.accepted = true
+              } else if (event.key === Qt.Key_Escape) {
+                if (search.text !== "") search.text = ""
+                else keys.forceActiveFocus()
+                event.accepted = true
+              }
+            }
+          }
+
+          Text {
+            visible: ts.running && ts.peers.length > 0 && omascale.peerCount === 0
+            width: parent.width
+            textFormat: Text.PlainText
+            text: strings.t("machines.noMatch")
+            color: omascale.dim
+            font.family: omascale.fontFamily
+            font.pixelSize: Style.font.bodySmall
+          }
+
           Column {
             width: parent.width
-            visible: ts.running && ts.peers.length > 0
+            visible: omascale.peerCount > 0
             spacing: Style.space(18)
 
             Repeater {
-              model: ts.running ? ts.peers : []
+              model: omascale.shownPeers
               delegate: MachineBlock {}
             }
+          }
+
+          Text {
+            visible: omascale.filtered.hidden > 0
+            width: parent.width
+            textFormat: Text.PlainText
+            text: strings.tn("machines.more", omascale.filtered.hidden).arg(Commons.I18n.formatNumber(omascale.filtered.hidden))
+            color: omascale.dim
+            font.family: omascale.fontFamily
+            font.pixelSize: Style.font.caption
+            horizontalAlignment: Text.AlignHCenter
           }
 
           PanelSeparator { foreground: omascale.foreground; visible: ts.installed }
@@ -548,6 +669,48 @@ Panel {
       visible: block.traffic !== ""
       label: strings.t("row.traffic")
       value: block.traffic
+    }
+  }
+
+  // The hero's power square. Like HeroButton, but it holds the accent while
+  // Tailscale is on, so the state reads without hovering.
+  component PowerButton: Rectangle {
+    id: power
+    signal clicked()
+    signal hovered()
+    property bool on: false
+    property bool hasCursor: false
+    property string tooltip: ""
+    readonly property bool hot: powerMouse.containsMouse || hasCursor
+    implicitWidth: Style.space(34)
+    implicitHeight: implicitWidth
+    radius: Style.cornerRadius
+    color: Util.alpha(on ? omascale.accent : omascale.dim, on ? 0.16 : 0.12)
+    border.width: hot ? Math.max(1, Style.hoverBorderWidth) : 0
+    border.color: omascale.accent
+
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "\u{F0425}"
+      color: power.on || power.hot ? omascale.accent : omascale.dim
+      font.family: omascale.fontFamily
+      font.pixelSize: Style.font.heading
+    }
+
+    MouseArea {
+      id: powerMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onEntered: power.hovered()
+      onClicked: power.clicked()
+    }
+
+    PanelToolTip {
+      visible: powerMouse.containsMouse
+      fontFamily: omascale.fontFamily
+      text: power.tooltip
     }
   }
 

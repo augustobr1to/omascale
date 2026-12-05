@@ -3,7 +3,7 @@
   "tooltip.login": "Tailscale needs you to log in",
   "meta.running": "%1 · %2",
   "meta.stopped": "Disconnected",
-  "meta.login": "Logged out. Use the switch to log in.",
+  "meta.login": "Logged out",
   "meta.missing": "Tailscale is not installed",
   "power.on": "Turn Tailscale on (t)",
   "power.off": "Turn Tailscale off (t)",
@@ -53,5 +53,14 @@
   "pref.off": "Off: %1",
   "row.link": "Link",
   "row.latency": "Latency",
-  "row.traffic": "Traffic"
+  "row.traffic": "Traffic",
+  "search.placeholder": "Search machines (/)",
+  "machines.noMatch": "No machine matches",
+  "machines.more": {
+    "one": "%1 more machine. Search to find it.",
+    "other": "%1 more machines. Search to narrow them down."
+  },
+  "status.copied": "Copied to the clipboard",
+  "status.operatorSet": "Done. Tailscale now takes changes from you.",
+  "operator.needed": "Tailscale refused the change: your user isn't its operator. Click here to allow it (asks for your password)."
 }

@@ -19,12 +19,17 @@ Item {
   property bool panelOpen: false
   // Set when something outside the panel needs the machine list too.
   property bool peersWanted: false
+  // "connected", "off" or "login": show canned data and run nothing. For
+  // previews, screenshots and looking at states that are awkward to reach.
+  property string demo: ""
+  readonly property bool demoing: demo !== ""
 
   readonly property bool fullWanted: panelOpen || peersWanted
   readonly property int idleInterval: {
     var s = Number(settings && settings.refreshIntervalSec)
     return Math.max(5, Math.min(3600, isFinite(s) && s > 0 ? s : 30)) * 1000
   }
+  readonly property string userName: Quickshell.env("USER") || Quickshell.env("LOGNAME") || ""
 
   property bool installed: true
   // This machine and the backend; replaced on every successful poll.
@@ -36,6 +41,10 @@ Item {
   property string _peersSig: "[]"
   property var prefs: Model.parsePrefs("")
   property string lastError: ""
+  // The last command was refused because this user isn't the operator.
+  property bool needsOperator: false
+  // A short confirmation ("copied"), by key; the panel translates it.
+  property string flashKey: ""
 
   // Pings in flight and their latest result, by peer id.
   property var pings: ({})
@@ -56,7 +65,7 @@ Item {
 
   readonly property bool running: wantRunning === -1 ? status.running : wantRunning === 1
   readonly property bool needsLogin: status.needsLogin
-  readonly property bool busy: actionProc.running
+  readonly property bool busy: actionProc.running || operatorProc.running
   readonly property int onlineCount: {
     var n = 0
     for (var i = 0; i < peers.length; i++) if (peers[i].online) n++
@@ -67,7 +76,37 @@ Item {
     return wantPrefs[name] !== undefined ? wantPrefs[name] === true : prefs[name] === true
   }
 
+  function flash(key) {
+    flashKey = key
+    flashTimer.restart()
+  }
+
+  function applyDemo() {
+    // Reads `demo` itself: this runs from its change handler, before the
+    // `demoing` binding has caught up.
+    if (demo === "") {
+      // Drop the canned data so nothing invented outlives the demo.
+      status = Model.parseStatus("")
+      publishPeers([])
+      peersLoaded = false
+      pings = ({})
+      Qt.callLater(refresh)
+      return
+    }
+    var canned = Model.demo(demo)
+    installed = true
+    lastError = ""
+    needsOperator = false
+    wantRunning = -1
+    wantPrefs = ({})
+    status = Model.parseStatus(canned.status)
+    publishPeers(status.peers)
+    prefs = Model.parsePrefs(canned.prefs)
+    pings = canned.pings
+  }
+
   function refresh() {
+    if (demoing) return
     if (!installed) { if (!whichProc.running) whichProc.running = true; return }
     if (statusProc.running) {
       // A light poll in flight can't answer a request for the machine list;
@@ -93,7 +132,7 @@ Item {
   }
 
   function runAction(command) {
-    if (command.length === 0 || actionProc.running) return false
+    if (demoing || command.length === 0 || actionProc.running) return false
     lastError = ""
     actionStderr = ""
     actionStderrDone = false
@@ -103,13 +142,17 @@ Item {
     return true
   }
 
-  function toggleRunning() {
+  function setRunning(next) {
+    if (demoing) { demo = next ? "connected" : "off"; return }
     if (needsLogin) { login(); return }
-    var next = !running
+    if (next === running) return
     if (runAction(["tailscale", next ? "up" : "down"])) wantRunning = next ? 1 : 0
   }
 
+  function toggleRunning() { setRunning(needsLogin || !running) }
+
   function login() {
+    if (demoing) return
     if (status.authUrl !== "") Quickshell.execDetached(["xdg-open", status.authUrl])
     else runAction(["tailscale", "up"])
   }
@@ -120,14 +163,24 @@ Item {
       for (var k in wantPrefs) next[k] = wantPrefs[k]
       next[name] = value
       wantPrefs = next
+      return true
     }
+    return false
   }
 
   function togglePref(name) { setPref(name, !pref(name)) }
 
+  // Ask polkit to make this user the operator, so later commands work.
+  function fixOperator() {
+    var command = Model.operatorCommand(userName)
+    if (demoing || command.length === 0 || operatorProc.running) return
+    operatorProc.command = command
+    operatorProc.running = true
+  }
+
   function ping(peer) {
     var command = Model.pingCommand(peer)
-    if (command.length === 0 || pingProc.running) return
+    if (demoing || command.length === 0 || pingProc.running) return
     pingingId = peer.id
     pingTarget = peer.id
     pingProc.command = command
@@ -136,33 +189,39 @@ Item {
 
   function ssh(peer) {
     var command = Model.sshCommand(peer)
-    if (command.length > 0) Quickshell.execDetached(command)
+    if (!demoing && command.length > 0) Quickshell.execDetached(command)
   }
 
   function gliff(peer) {
     var command = Model.gliffCommand(peer)
-    if (command.length > 0) Quickshell.execDetached(command)
+    if (!demoing && command.length > 0) Quickshell.execDetached(command)
   }
 
   function copy(text) {
     var value = String(text || "")
-    if (value !== "") Quickshell.execDetached(["wl-copy", "--", value])
+    if (value === "") return
+    if (!demoing) Quickshell.execDetached(["wl-copy", "--", value])
+    flash("copied")
   }
 
   function openAdmin() {
-    Quickshell.execDetached(["xdg-open", "https://login.tailscale.com/admin/machines"])
+    if (!demoing) Quickshell.execDetached(["xdg-open", "https://login.tailscale.com/admin/machines"])
   }
 
   function settleAction() {
     if (actionExit === -1 || !actionStderrDone) return
-    lastError = actionExit === 0 ? "" : (actionStderr || ("tailscale exited with " + actionExit))
+    if (actionExit === 0) { lastError = ""; needsOperator = false; return }
+    needsOperator = Model.permissionDenied(actionStderr)
+    lastError = needsOperator ? "" : (actionStderr || ("tailscale exited with " + actionExit))
   }
 
   onFullWantedChanged: if (fullWanted) refresh()
+  onDemoChanged: applyDemo()
+  Component.onCompleted: if (demoing) applyDemo()
 
   Timer {
     interval: root.panelOpen ? 4000 : root.idleInterval
-    running: true
+    running: !root.demoing
     repeat: true
     triggeredOnStart: true
     onTriggered: root.refresh()
@@ -178,7 +237,7 @@ Item {
     running: true
     onTriggered: {
       ticks++
-      if (root.status.running || root.status.needsLogin || !root.installed || ticks >= 15) { running = false; return }
+      if (root.status.running || root.status.needsLogin || !root.installed || root.demoing || ticks >= 15) { running = false; return }
       root.refresh()
     }
   }
@@ -198,11 +257,18 @@ Item {
     onTriggered: root.refresh()
   }
 
+  Timer {
+    id: flashTimer
+    interval: 2200
+    onTriggered: root.flashKey = ""
+  }
+
   Process {
     id: whichProc
     command: ["which", "tailscale"]
     running: true
     onExited: function(exitCode) {
+      if (root.demoing) return
       root.installed = exitCode === 0
       if (root.installed) root.refresh()
     }
@@ -213,6 +279,7 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (root.demoing) return
         var parsed = Model.parseStatus(text)
         if (!parsed.ok) return
         root.status = parsed
@@ -235,6 +302,7 @@ Item {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (root.demoing) return
         var parsed = Model.parsePrefs(text)
         if (parsed.ok) {
           root.prefs = parsed
@@ -261,6 +329,17 @@ Item {
       root.wantPrefs = ({})
       root.refresh()
       delayedRefresh.restart()
+    }
+  }
+
+  Process {
+    id: operatorProc
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.needsOperator = false
+        root.flash("operatorSet")
+      }
+      root.refresh()
     }
   }
 

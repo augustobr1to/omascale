@@ -253,12 +253,85 @@ function pingCommand(peer) {
   return ["tailscale", "ping", "--c", "3", "--timeout", "3s", "--until-direct=false", ip]
 }
 
+// The machines to draw for a search query: every word must appear in the
+// name, DNS name or IP. Capped, so a tailnet of thousands builds a screenful
+// of rows rather than all of them; `hidden` says how many were left out.
+function filterPeers(peers, query, limit) {
+  var words = str(query, 64).toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
+  var max = limit > 0 ? limit : 40
+  var shown = [], hidden = 0
+  var list = Array.isArray(peers) ? peers : []
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i]
+    var hay = (p.name + " " + p.dns + " " + p.ip).toLowerCase()
+    var match = true
+    for (var w = 0; w < words.length; w++) if (hay.indexOf(words[w]) === -1) { match = false; break }
+    if (!match) continue
+    if (shown.length < max) shown.push(p)
+    else hidden++
+  }
+  return { shown: shown, hidden: hidden }
+}
+
+// tailscaled refuses changes from a user who isn't root or its operator.
+function permissionDenied(stderr) {
+  return /access denied|permission denied|must be root|use 'sudo tailscale/i.test(String(stderr || ""))
+}
+
+// Makes this user the operator, through a polkit prompt.
+function operatorCommand(user) {
+  var name = str(user, 32)
+  if (!/^[a-z_][a-z0-9_-]*\$?$/.test(name)) return []
+  return ["pkexec", "tailscale", "set", "--operator=" + name]
+}
+
+// Canned data for looking at each state without a tailnet, or without
+// showing a real one: documentation addresses and invented machines.
+function demo(kind) {
+  function machine(id, name, os, ip, over) {
+    var m = {
+      ID: id, HostName: name, DNSName: name + ".example.ts.net.", OS: os,
+      TailscaleIPs: [ip], Online: true, Active: false, CurAddr: "", Relay: "fra",
+      PeerRelay: "", RxBytes: 0, TxBytes: 0, LastSeen: "0001-01-01T00:00:00Z"
+    }
+    for (var k in over) m[k] = over[k]
+    return m
+  }
+  var self = machine("d0", "omarchy", "linux", "100.64.0.1", {})
+  var status = { BackendState: "Running", Self: self, CurrentTailnet: { Name: "example.ts.net" }, Health: [], Peer: {} }
+  if (kind === "off") status.BackendState = "Stopped"
+  else if (kind === "login") { status.BackendState = "NeedsLogin"; status.AuthURL = "https://login.tailscale.com/a/demo" }
+  else {
+    status.Peer = {
+      a: machine("d1", "omarchy-studio", "linux", "100.64.0.2", { Active: true, CurAddr: "203.0.113.20:41641", RxBytes: 48318382, TxBytes: 2516582 }),
+      b: machine("d2", "nas", "linux", "100.64.0.3", { Active: true, RxBytes: 913408, TxBytes: 120832 }),
+      c: machine("d3", "macbook", "macOS", "100.64.0.4", {}),
+      d: machine("d4", "pixel", "android", "100.64.0.5", { Online: false, LastSeen: new Date(Date.now() - 3 * 3600e3).toISOString() })
+    }
+  }
+  if (kind === "large") {
+    // A big tailnet, for the search field and the row cap.
+    for (var i = 0; i < 120; i++) {
+      status.Peer["n" + i] = machine("L" + i, "node-" + (i < 10 ? "0" : "") + i, i % 3 === 0 ? "windows" : "linux", "100.64.1." + (i + 1), { Online: i % 4 !== 0 })
+    }
+  }
+  return {
+    status: JSON.stringify(status),
+    prefs: JSON.stringify({ RouteAll: true, CorpDNS: true, ShieldsUp: false }),
+    pings: kind === "off" || kind === "login" ? {} : {
+      d1: { ok: true, ms: 11, direct: true, via: "203.0.113.20:41641" },
+      d2: { ok: true, ms: 64, direct: false, via: "fra" }
+    }
+  }
+}
+
 // Node can't see `.pragma library` globals, so expose them for the tests.
 if (typeof module !== "undefined") {
   module.exports = {
     safeHost: safeHost, safeIp: safeIp, peerName: peerName, linkKind: linkKind,
     parsePeer: parsePeer, parseStatus: parseStatus, parsePrefs: parsePrefs,
     setCommand: setCommand, parsePing: parsePing, formatBytes: formatBytes,
-    age: age, sshCommand: sshCommand, gliffCommand: gliffCommand, pingCommand: pingCommand
+    age: age, sshCommand: sshCommand, gliffCommand: gliffCommand,
+    filterPeers: filterPeers, permissionDenied: permissionDenied, operatorCommand: operatorCommand, demo: demo, pingCommand: pingCommand
   }
 }

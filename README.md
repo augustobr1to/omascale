@@ -1,12 +1,20 @@
 # Omascale
 
+[![CI](https://github.com/augustobr1to/omascale/actions/workflows/ci.yml/badge.svg)](https://github.com/augustobr1to/omascale/actions/workflows/ci.yml)
+
 Tailscale in the [Omarchy](https://omarchy.org) bar, focused on how each machine is reached.
 
+<img src="docs/panel.png" alt="The Omascale panel: four machines with link, latency and traffic, and preference tiles" width="420">
+
+The picture uses the built-in demo data, not a real tailnet.
+
 - **Bar icon**: the Tailscale mark, drawn natively in the theme color like Omarchy's own widget, with nothing beside it. It dims and gets a slash when Tailscale is off, and a badge when the device needs logging in. Left click opens the panel, right click turns Tailscale on or off, and middle click refreshes.
-- **Header**: the name, this machine and its IP, and two buttons: open the admin console, and turn Tailscale on or off (or log in when the device needs authorizing).
+- **Header**: the name, this machine and its IP, and two buttons: open the admin console, and turn Tailscale on or off (or log in when the device needs authorizing). The power button stays in the accent color while Tailscale is on.
 - **Machines**: one block each, with how traffic gets there right now (direct with the endpoint, relayed through a DERP region or a peer, or idle), a latency bar after a ping, the traffic so far, and when an offline machine was last seen. Direct machines sort first.
 - **Quick actions** on each machine: **Gliff** remote desktop (on machines that look like Omarchy), **SSH** in a terminal, **ping** (`tailscale ping` latency and route), and **copy IP**.
 - **Preferences**: tiles for accept routes, tailnet DNS and shields up, applied with `tailscale set`.
+- **Search**: on a tailnet with more than eight machines, a search field filters by name, DNS name or IP. At most 40 machines are drawn at once.
+- **Operator fix**: if Tailscale refuses a change because your user isn't its operator, the panel offers to set that for you through a password prompt.
 
 It complements Omarchy's built-in Tailscale widget (exit nodes, Taildrop and account switching) rather than replacing it.
 
@@ -20,6 +28,7 @@ It complements Omarchy's built-in Tailscale widget (exit nodes, Taildrop and acc
 | `s` | SSH into the selected machine |
 | `g` | open Gliff remote desktop to the selected Omarchy machine |
 | `c` | copy the selected machine's IP |
+| `/` | search machines |
 | `t` | turn Tailscale on or off |
 | `r` | refresh |
 | `a` | open the admin console |
@@ -45,7 +54,28 @@ A machine counts as Omarchy when it runs Linux and its host name contains "omarc
 
 While the panel is closed, only this machine's own state is read (`tailscale status --json --peers=false`). While it's open, the full status refreshes every 4 seconds.
 
-What's planned is in [TODO.md](TODO.md).
+## Commands
+
+For scripts and Hyprland key bindings, through `omarchy-shell augustobr1to.omascale <command>`:
+
+| Command | What it does |
+| --- | --- |
+| `toggle`, `open`, `close` | show or hide the panel |
+| `up`, `down`, `toggleTailscale` | turn Tailscale on or off |
+| `status` | print the backend state, such as `Running` or `Stopped` |
+| `refresh` | read the status now |
+| `set <acceptRoutes\|acceptDns\|shieldsUp> <true\|false>` | change a preference |
+| `ping <machine>` | ping a machine by name (once the panel has loaded the machine list) |
+| `search <text>` | filter the machine list |
+| `demo <connected\|off\|login\|large>` | show invented data instead of your tailnet; `demo ""` goes back |
+
+A key binding for the panel, in `~/.config/hypr/bindings.lua` (pick a key that's free on your setup; `omarchy menu keybindings --print` lists the ones in use):
+
+```lua
+o.bind("SUPER + ALT + T", "Omascale", "omarchy-shell augustobr1to.omascale toggle")
+```
+
+What's planned is in [TODO.md](TODO.md), and what changed is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Safety
 
@@ -56,11 +86,13 @@ Machine names come from other devices on your tailnet, so the plugin treats them
 ```bash
 node --test tests/
 omarchy plugin validate .
-omarchy agent look plugin .
+omarchy agent look plugin . --set demoState=connected   # or off, login
 ```
+
+`demoState` (or the `demo` command on a running shell) swaps in invented machines, so every state can be looked at, and screenshots taken, without a tailnet.
 
 A checkout symlinked into `~/.config/omarchy/plugins/` isn't hot-reloaded, so run `omarchy-restart-shell` after edits.
 
 ## License
 
-MIT
+MIT. Omascale is not affiliated with Tailscale Inc. or with Omarchy. The icon follows the way Omarchy's own Tailscale widget draws the Tailscale mark.

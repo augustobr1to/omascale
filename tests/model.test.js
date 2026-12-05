@@ -115,3 +115,34 @@ test("bytes and ages", () => {
   assert.deepEqual({ ...M.age(now - 19 * 3600e3, now) }, { unit: "hours", count: 19 })
   assert.deepEqual({ ...M.age(now - 72 * 3600e3, now) }, { unit: "days", count: 3 })
 })
+
+test("search matches every word against name, DNS name and IP, and caps rows", () => {
+  const peers = M.parseStatus(M.demo("large").status).peers
+  assert.equal(peers.length, 124)
+  const all = M.filterPeers(peers, "", 40)
+  assert.equal(all.shown.length, 40)
+  assert.equal(all.hidden, 84)
+  assert.deepEqual([...M.filterPeers(peers, "NODE-07", 40).shown].map((p) => p.name), ["node-07"])
+  assert.equal(M.filterPeers(peers, "node 100.64.1.8", 40).shown[0].name, "node-07")
+  assert.equal(M.filterPeers(peers, "nothing-here", 40).shown.length, 0)
+  assert.equal(M.filterPeers(null, "x", 40).shown.length, 0)
+})
+
+test("a refused change is recognized, and the fix is a polkit command", () => {
+  assert.equal(M.permissionDenied("Access denied: prefs write access denied"), true)
+  assert.equal(M.permissionDenied("failed to connect to local tailscaled; permission denied"), true)
+  assert.equal(M.permissionDenied("no such exit node"), false)
+  assert.deepEqual([...M.operatorCommand("augusto")], ["pkexec", "tailscale", "set", "--operator=augusto"])
+  for (const bad of ["", "a b", "x;id", "-rf", "$(id)"]) assert.deepEqual([...M.operatorCommand(bad)], [], bad)
+})
+
+test("demo data covers each state and never uses real addresses", () => {
+  const on = M.parseStatus(M.demo("connected").status)
+  assert.equal(on.running, true)
+  assert.deepEqual([...on.peers].map((p) => p.link), ["direct", "relay", "idle", "offline"])
+  assert.equal(on.peers[0].omarchy, true)
+  assert.equal(M.parseStatus(M.demo("off").status).running, false)
+  assert.equal(M.parseStatus(M.demo("login").status).needsLogin, true)
+  for (const p of on.peers) assert.match(p.ip, /^100\.64\./)
+  assert.equal(M.parsePrefs(M.demo("connected").prefs).acceptRoutes, true)
+})

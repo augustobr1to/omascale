@@ -7,17 +7,13 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 - [ ] **Exit nodes**: pick, change and clear an exit node, including Mullvad regions with a searchable picker and recent picks.
 - [ ] **Taildrop**: send files to a machine, and receive them with a notification.
 - [ ] **Account switching**: list, switch and rename Tailscale profiles.
-- [ ] **Operator setup**: when the user isn't the Tailscale operator, offer `pkexec tailscale set --operator=$USER` instead of failing with a permission error.
 - [ ] **Login flow**: when no auth URL is known, run `tailscale up`, read the URL it prints, and open it, with a timeout and a status line.
-- [ ] **Action status line**: brief confirmation after an action ("Copied", "Turning on…"), cleared by a timer.
-- [ ] **Machine search**: `/` to filter machines by name, DNS name or IP.
-- [ ] **Virtualized machine list**: a `ListView` instead of a `Repeater`, so a tailnet with thousands of machines stays fast (the list is capped at 500 for now).
+- [ ] **Virtualized machine list**: a `ListView` instead of a `Repeater`. For now at most 40 machines are drawn and the rest are reached by search; at most 500 are read.
 - [ ] **Copy menu**: choose between name, DNS name, IPv4 and IPv6 instead of copying IPv4 only.
 - [ ] **Right-to-left review**: check the machine rows and the icon in Arabic, Hebrew, Persian and Urdu.
 - [ ] **More languages**: only English and Portuguese ship; Omarchy runs in 50.
-- [ ] **Power state on the hero button**: the power button looks the same on and off; only the icon and the status line change.
 - [ ] **Toggle the label from the bar**: a click gesture that cycles the `label` setting and writes it to `shell.json`, as the battery widget does for its percentage.
-- [ ] **QML tests**: `tests/` only covers `Model.js`. Add offscreen tests for the panel, the cursor and the keyboard handling.
+- [ ] **QML tests**: `tests/` covers `Model.js`, the translations and the manifest. Add offscreen tests for the panel, the cursor and the keyboard handling.
 
 ## Tailscale features nobody covers yet
 
@@ -37,8 +33,8 @@ What Omascale doesn't do yet. The first section is the gap to Omarchy's own widg
 
 ## Project
 
-- [ ] **Screenshots** in the README.
-- [ ] **CI**: run `node --test` and `omarchy plugin validate` on every push.
-- [ ] **Hotkey**: document a Hyprland binding for `omarchy-shell augustobr1to.omascale toggle`.
+- [ ] **QML lint in CI**: CI runs the Node tests only; nothing there loads the QML.
+- [ ] **Not yet tried on a real machine**: the operator fix (needs a user who isn't the operator), the login flow, and the Gliff and SSH buttons.
+
 - [ ] **Shared service**: with several monitors, each bar runs its own polling; share one.
 - [ ] **Hot reload for a linked checkout**: edits to a symlinked dev folder need `omarchy-restart-shell`.
