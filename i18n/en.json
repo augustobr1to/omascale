@@ -1,0 +1,56 @@
+{
+  "tooltip.stopped": "Tailscale is off",
+  "tooltip.login": "Tailscale needs you to log in",
+  "summary.online": {
+    "one": "%1 of %2 machine online",
+    "other": "%1 of %2 machines online"
+  },
+  "meta.running": "%1 on %2",
+  "meta.stopped": "Disconnected",
+  "meta.login": "Logged out. Use the switch to log in.",
+  "meta.missing": "Tailscale is not installed",
+  "power.on": "Turn Tailscale on (t)",
+  "power.off": "Turn Tailscale off (t)",
+  "power.login": "Log in to Tailscale",
+  "section.prefs": "PREFERENCES",
+  "section.machines": {
+    "one": "MACHINES · %1 OF %2 ONLINE",
+    "other": "MACHINES · %1 OF %2 ONLINE"
+  },
+  "pref.acceptRoutes": "Accept routes",
+  "pref.acceptRoutes.description": "Use subnet routes that other machines advertise",
+  "pref.acceptDns": "Use tailnet DNS",
+  "pref.acceptDns.description": "MagicDNS names and the tailnet's DNS settings",
+  "pref.shieldsUp": "Shields up",
+  "pref.shieldsUp.description": "Refuse every incoming connection",
+  "machines.empty": "No other machines on this tailnet",
+  "link.direct": "direct, %1",
+  "link.relay": "relayed via DERP %1",
+  "link.peerRelay": "relayed via a peer",
+  "link.idle": "online, idle",
+  "offline.never": "offline",
+  "offline.now": "offline, seen just now",
+  "offline.minutes": {
+    "one": "offline, seen %1 minute ago",
+    "other": "offline, seen %1 minutes ago"
+  },
+  "offline.hours": {
+    "one": "offline, seen %1 hour ago",
+    "other": "offline, seen %1 hours ago"
+  },
+  "offline.days": {
+    "one": "offline, seen %1 day ago",
+    "other": "offline, seen %1 days ago"
+  },
+  "bytes": "%1 %2",
+  "traffic": "↓ %1   ↑ %2",
+  "ping.running": "pinging…",
+  "ping.direct": "%1 ms direct",
+  "ping.relay": "%1 ms via %2",
+  "ping.failed": "no reply",
+  "action.ping": "Ping (p)",
+  "action.ssh": "SSH in a terminal (s)",
+  "action.copy": "Copy IP (c)",
+  "admin": "Open the admin console (a)",
+  "hint": "Enter ping · s SSH · c copy IP · t on/off · r refresh"
+}

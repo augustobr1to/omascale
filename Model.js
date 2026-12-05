@@ -1,0 +1,248 @@
+.pragma library
+
+// Pure parsing and formatting for Omascale. No QML types in here, so the
+// tests in tests/ can run this file under plain Node.
+//
+// Everything the tailscale CLI prints is treated as untrusted: names come
+// from other machines on the tailnet. Strings are bounded, collections are
+// capped, and anything that ends up in a command line is validated against
+// a strict pattern first.
+
+var MAX_PEERS = 500
+var MAX_STRING = 253
+var MAX_HEALTH = 8
+
+function str(value, max) {
+  var text = value === undefined || value === null ? "" : String(value)
+  var limit = max || MAX_STRING
+  return text.length > limit ? text.slice(0, limit) : text
+}
+
+function num(value) {
+  var n = Number(value)
+  return isFinite(n) && n >= 0 ? n : 0
+}
+
+function stripDot(name) {
+  return str(name).replace(/\.$/, "")
+}
+
+// A host we are willing to put on an ssh command line: DNS labels only, so
+// no spaces, no option-looking leading dash, no shell metacharacters.
+function safeHost(value) {
+  var host = stripDot(value)
+  return /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,62})(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}))*$/.test(host) ? host : ""
+}
+
+function safeIp(value) {
+  var ip = str(value, 64)
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(ip)) return ip
+  if (/^[0-9A-Fa-f:]+$/.test(ip) && ip.indexOf(":") !== -1) return ip
+  return ""
+}
+
+function parseTime(value) {
+  var text = str(value, 64)
+  if (text === "" || text.indexOf("0001-01-01") === 0) return 0
+  var ms = Date.parse(text)
+  return isFinite(ms) ? ms : 0
+}
+
+// The short name a person calls the machine: the first MagicDNS label, which
+// is unique on the tailnet, falling back to the host name it reported.
+function peerName(raw) {
+  var dns = stripDot(raw && raw.DNSName)
+  var first = dns.split(".")[0]
+  if (first !== "") return first
+  var host = str(raw && raw.HostName)
+  return host !== "" ? host : "?"
+}
+
+// How traffic to a peer travels right now.
+//   offline     the control plane says it is gone
+//   direct      a UDP path is established (CurAddr is set)
+//   peer-relay  relayed through another node on the tailnet
+//   relay       relayed through a Tailscale DERP server
+//   idle        online, but no recent traffic, so no path yet
+function linkKind(raw) {
+  if (!raw || raw.Online !== true) return "offline"
+  if (str(raw.CurAddr) !== "") return "direct"
+  if (str(raw.PeerRelay) !== "") return "peer-relay"
+  if (raw.Active === true && str(raw.Relay) !== "") return "relay"
+  return "idle"
+}
+
+function osKind(os) {
+  var o = str(os, 32).toLowerCase()
+  if (o === "linux") return "linux"
+  if (o === "macos") return "macos"
+  if (o === "ios") return "ios"
+  if (o === "android") return "android"
+  if (o === "windows") return "windows"
+  return "other"
+}
+
+function parsePeer(raw) {
+  var ips = raw && Array.isArray(raw.TailscaleIPs) ? raw.TailscaleIPs : []
+  var ip = ""
+  for (var i = 0; i < ips.length && i < 4; i++) {
+    var candidate = safeIp(ips[i])
+    if (candidate !== "" && candidate.indexOf(":") === -1) { ip = candidate; break }
+    if (candidate !== "" && ip === "") ip = candidate
+  }
+  var dns = stripDot(raw && raw.DNSName)
+  return {
+    id: str(raw && raw.ID, 64),
+    name: peerName(raw),
+    dns: dns,
+    host: safeHost(dns) || safeHost(raw && raw.HostName),
+    ip: ip,
+    os: osKind(raw && raw.OS),
+    online: raw && raw.Online === true,
+    link: linkKind(raw),
+    endpoint: str(raw && raw.CurAddr, 64),
+    relay: str(raw && raw.Relay, 32),
+    rx: num(raw && raw.RxBytes),
+    tx: num(raw && raw.TxBytes),
+    lastSeen: parseTime(raw && raw.LastSeen),
+    exitNode: raw && raw.ExitNode === true
+  }
+}
+
+var LINK_RANK = { direct: 0, "peer-relay": 1, relay: 2, idle: 3, offline: 4 }
+
+function comparePeers(a, b) {
+  var ra = LINK_RANK[a.link], rb = LINK_RANK[b.link]
+  if (ra !== rb) return ra - rb
+  return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : (a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0)
+}
+
+function emptyStatus() {
+  return {
+    ok: false, backend: "", running: false, needsLogin: false, authUrl: "",
+    selfName: "", selfIp: "", tailnet: "", health: [], peers: []
+  }
+}
+
+function parseStatus(text) {
+  var out = emptyStatus()
+  var data
+  try { data = JSON.parse(String(text || "")) } catch (e) { return out }
+  if (!data || typeof data !== "object") return out
+
+  out.ok = true
+  out.backend = str(data.BackendState, 32)
+  out.running = out.backend === "Running"
+  out.needsLogin = out.backend === "NeedsLogin" || out.backend === "NeedsMachineAuth"
+  var url = str(data.AuthURL, 512)
+  out.authUrl = /^https:\/\/[A-Za-z0-9.-]+\//.test(url) ? url : ""
+
+  if (data.Self) {
+    out.selfName = peerName(data.Self)
+    out.selfIp = parsePeer(data.Self).ip
+  }
+  if (data.CurrentTailnet && data.CurrentTailnet.Name) out.tailnet = str(data.CurrentTailnet.Name)
+
+  var health = Array.isArray(data.Health) ? data.Health : []
+  for (var h = 0; h < health.length && out.health.length < MAX_HEALTH; h++) {
+    var line = str(health[h], 300).trim()
+    if (line !== "") out.health.push(line)
+  }
+
+  var peers = []
+  var map = data.Peer && typeof data.Peer === "object" ? data.Peer : {}
+  for (var key in map) {
+    if (peers.length >= MAX_PEERS) break
+    if (map[key] && typeof map[key] === "object") peers.push(parsePeer(map[key]))
+  }
+  peers.sort(comparePeers)
+  out.peers = peers
+  return out
+}
+
+// `tailscale debug prefs` prints the daemon's preferences as JSON.
+function parsePrefs(text) {
+  var out = { ok: false, acceptRoutes: false, acceptDns: false, shieldsUp: false }
+  var data
+  try { data = JSON.parse(String(text || "")) } catch (e) { return out }
+  if (!data || typeof data !== "object") return out
+  out.ok = true
+  out.acceptRoutes = data.RouteAll === true
+  out.acceptDns = data.CorpDNS === true
+  out.shieldsUp = data.ShieldsUp === true
+  return out
+}
+
+// The flag `tailscale set` takes for each preference the panel toggles.
+var PREF_FLAGS = { acceptRoutes: "--accept-routes", acceptDns: "--accept-dns", shieldsUp: "--shields-up" }
+
+function setCommand(pref, value) {
+  var flag = PREF_FLAGS[pref]
+  if (!flag) return []
+  return ["tailscale", "set", flag + "=" + (value === true ? "true" : "false")]
+}
+
+// `tailscale ping` prints one line per reply:
+//   pong from host (100.x.y.z) via 203.0.113.4:41641 in 12ms
+//   pong from host (100.x.y.z) via DERP(sao) in 18ms
+// The last reply is the one that counts: the first usually goes over DERP
+// while NAT traversal finds a direct path.
+function parsePing(text) {
+  var lines = String(text || "").split("\n")
+  var best = null
+  for (var i = 0; i < lines.length && i < 64; i++) {
+    var m = /^pong from .* via (\S+) in ([0-9.]+)\s*ms/.exec(lines[i].trim())
+    if (!m) continue
+    var via = str(m[1], 64)
+    var derp = /^DERP\(([^)]*)\)$/.exec(via)
+    best = {
+      ok: true,
+      ms: Math.round(Number(m[2])),
+      direct: !derp,
+      via: derp ? str(derp[1], 32) : via
+    }
+  }
+  return best || { ok: false, ms: 0, direct: false, via: "" }
+}
+
+// [value, unit] so the caller can localize the number.
+function formatBytes(bytes) {
+  var n = num(bytes)
+  var units = ["B", "KB", "MB", "GB", "TB"]
+  var i = 0
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++ }
+  return { value: n, decimals: i === 0 || n >= 100 ? 0 : 1, unit: units[i] }
+}
+
+// How long ago a peer was last seen, in the largest whole unit.
+function age(lastSeenMs, nowMs) {
+  if (!lastSeenMs) return { unit: "never", count: 0 }
+  var minutes = Math.floor(Math.max(0, nowMs - lastSeenMs) / 60000)
+  if (minutes < 1) return { unit: "now", count: 0 }
+  if (minutes < 60) return { unit: "minutes", count: minutes }
+  var hours = Math.floor(minutes / 60)
+  if (hours < 48) return { unit: "hours", count: hours }
+  return { unit: "days", count: Math.floor(hours / 24) }
+}
+
+function sshCommand(peer) {
+  var host = peer ? safeHost(peer.host) : ""
+  if (host === "") return []
+  return ["omarchy-launch-tui", "--title=ssh " + host, "ssh", "--", host]
+}
+
+function pingCommand(peer) {
+  var ip = peer ? safeIp(peer.ip) : ""
+  if (ip === "") return []
+  return ["tailscale", "ping", "--c", "3", "--timeout", "3s", "--until-direct=false", ip]
+}
+
+// Node can't see `.pragma library` globals, so expose them for the tests.
+if (typeof module !== "undefined") {
+  module.exports = {
+    safeHost: safeHost, safeIp: safeIp, peerName: peerName, linkKind: linkKind,
+    parsePeer: parsePeer, parseStatus: parseStatus, parsePrefs: parsePrefs,
+    setCommand: setCommand, parsePing: parsePing, formatBytes: formatBytes,
+    age: age, sshCommand: sshCommand, pingCommand: pingCommand
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "augustobr1to.omascale",
+  "name": "Omascale",
+  "version": "0.1.0",
+  "author": "augustobr1to",
+  "license": "MIT",
+  "description": "Tailscale in the Omarchy bar: on/off, daemon preferences, and how each machine is reached (direct or relayed), with ping, SSH and copy.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "Panel.qml" },
+  "barWidget": {
+    "displayName": "Omascale",
+    "description": "Tailscale status, preferences, link quality, ping and SSH to your machines.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": { "refreshIntervalSec": 30 },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Refresh interval while closed (seconds)",
+        "min": 5,
+        "max": 3600,
+        "step": 5,
+        "defaultValue": 30
+      }
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "tooltip.stopped": "Tailscale está desligado",
+  "tooltip.login": "Tailscale precisa que você faça login",
+  "summary.online": {
+    "one": "%1 de %2 máquina online",
+    "other": "%1 de %2 máquinas online"
+  },
+  "meta.running": "%1 em %2",
+  "meta.stopped": "Desconectado",
+  "meta.login": "Sem login. Use o botão para entrar.",
+  "meta.missing": "Tailscale não está instalado",
+  "power.on": "Ligar o Tailscale (t)",
+  "power.off": "Desligar o Tailscale (t)",
+  "power.login": "Entrar no Tailscale",
+  "section.prefs": "PREFERÊNCIAS",
+  "section.machines": {
+    "one": "MÁQUINAS · %1 DE %2 ONLINE",
+    "other": "MÁQUINAS · %1 DE %2 ONLINE"
+  },
+  "pref.acceptRoutes": "Aceitar rotas",
+  "pref.acceptRoutes.description": "Usar as sub-redes que outras máquinas anunciam",
+  "pref.acceptDns": "Usar o DNS da tailnet",
+  "pref.acceptDns.description": "Nomes MagicDNS e as configurações de DNS da tailnet",
+  "pref.shieldsUp": "Escudos ativados",
+  "pref.shieldsUp.description": "Recusar toda conexão de entrada",
+  "machines.empty": "Nenhuma outra máquina nesta tailnet",
+  "link.direct": "direto, %1",
+  "link.relay": "via relay DERP %1",
+  "link.peerRelay": "via relay de outra máquina",
+  "link.idle": "online, ocioso",
+  "offline.never": "offline",
+  "offline.now": "offline, visto agora há pouco",
+  "offline.minutes": {
+    "one": "offline, visto há %1 minuto",
+    "other": "offline, visto há %1 minutos"
+  },
+  "offline.hours": {
+    "one": "offline, visto há %1 hora",
+    "other": "offline, visto há %1 horas"
+  },
+  "offline.days": {
+    "one": "offline, visto há %1 dia",
+    "other": "offline, visto há %1 dias"
+  },
+  "ping.running": "pingando…",
+  "ping.direct": "%1 ms direto",
+  "ping.relay": "%1 ms via %2",
+  "ping.failed": "sem resposta",
+  "action.ping": "Ping (p)",
+  "action.ssh": "SSH num terminal (s)",
+  "action.copy": "Copiar IP (c)",
+  "admin": "Abrir o painel de administração (a)",
+  "hint": "Enter ping · s SSH · c copiar IP · t liga/desliga · r atualizar"
+}
