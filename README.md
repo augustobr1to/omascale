@@ -4,7 +4,7 @@
 
 Tailscale in the [Omarchy](https://omarchy.org) bar, focused on how each machine is reached.
 
-<img src="docs/panel.png" alt="The Omascale panel: four machines with link, latency and traffic, and preference tiles" width="420">
+<img src="preview.png" alt="The Omascale panel: four machines with link, latency and traffic, and preference tiles" width="420">
 
 The picture uses the built-in demo data, not a real tailnet. The panel scrolls: below the machines are the Network and Preferences sections.
 
@@ -41,6 +41,18 @@ It complements Omarchy's built-in Tailscale widget (exit nodes, Taildrop and acc
 | `a` | open the admin console |
 | `Esc` | close |
 
+## Requirements
+
+| Dependency | Why | Notes |
+| --- | --- | --- |
+| Omarchy (Quattro shell) | Hosts the plugin | Uses `Quickshell`, `Quickshell.Io` and `qs.Commons` |
+| `tailscale` CLI and a running `tailscaled` | Everything the panel shows and changes | Your user must be its operator: `sudo tailscale set --operator=$USER`. The panel can do this for you. |
+| `wl-copy` | Copy | Part of `wl-clipboard`, installed with Omarchy |
+| `gliff` | The Gliff action | Part of Omarchy, needed on both machines |
+| `pkexec` | Only the one-time operator fix | Asks for your password through polkit |
+
+Nothing else is bundled or downloaded: no binaries, no installer, no third-party code.
+
 ## Install
 
 ```bash
@@ -48,7 +60,15 @@ omarchy plugin add https://github.com/augustobr1to/omascale --enable
 omarchy bar put augustobr1to.omascale --section right
 ```
 
-Requires the `tailscale` CLI, with your user set as operator so it can run without sudo: `sudo tailscale set --operator=$USER`. Copying needs `wl-copy`, and the Gliff action needs `gliff` (part of Omarchy) on both machines.
+To get a newer version later: `omarchy plugin update augustobr1to.omascale`.
+
+## Remove
+
+```bash
+omarchy plugin remove augustobr1to.omascale
+```
+
+This removes the plugin and its entry in the bar. Tailscale is left as it was: the operator setting, and any preference you changed from the panel (accept routes, tailnet DNS, shields up), stay set in `tailscaled`. Undo them with `sudo tailscale set --operator=` and `tailscale set --accept-routes=false` (and so on) if you want.
 
 The Gliff button shows on a Linux machine whose host name contains "omarchy", or that you marked with `m`. Tailscale tells other machines only the OS and the host name, so Omascale can't detect Omarchy or Gliff by itself.
 
@@ -93,9 +113,41 @@ o.bind("SUPER + ALT + T", "Omascale", "omarchy-shell augustobr1to.omascale toggl
 
 What's planned is in [TODO.md](TODO.md), and what changed is in [CHANGELOG.md](CHANGELOG.md).
 
-## Safety
+## Privileges and data
 
-Machine names come from other devices on your tailnet, so the plugin treats them as untrusted. They're only ever shown as plain text. Every command runs as an argv list, never through a shell. Before a host or IP is passed to `ssh`, `tailscale ssh`, `gliff`, `tailscale ping` or `wl-copy`, it's checked against a strict pattern. `tests/` covers this, including markup-shaped names.
+Omarchy plugins run unsandboxed, inside the shell, with your user's permissions. This is everything Omascale does with them.
+
+**What it runs.** Every command is an argv list, never a shell string.
+
+- Reading, on a timer or when the panel opens: `tailscale status --json`, `tailscale debug prefs`, `tailscale netcheck --format=json`, and `which tailscale`.
+- Only when you ask for it: `tailscale up` and `tailscale down`, `tailscale set` for the three preferences, `tailscale ping`, `ssh` or `tailscale ssh` in a terminal (through `omarchy-launch-tui`), `gliff`, `wl-copy`, and `xdg-open` for the admin console or the login link Tailscale gives.
+- With elevated rights, only after you press the button and enter your password: `pkexec tailscale set --operator=<your user>`. Nothing else uses `sudo` or `pkexec`, and no sudoers file is touched.
+
+**What it writes.** Only its own settings in the bar configuration, when you mark a machine for Gliff with `m`. No other file, no cache and no logs. It doesn't edit your Hyprland, SSH or Tailscale configuration files.
+
+**What it sends.** Nothing by itself: there's no telemetry and no network request of its own. Tailscale does the network work: `tailscale ping` reaches your own machines, and `tailscale netcheck` contacts Tailscale's relay (DERP) servers.
+
+**Untrusted input.** Machine names come from other devices on your tailnet, so the plugin treats them as untrusted. They're only ever shown as plain text. Before a host or IP is passed to `ssh`, `tailscale ssh`, `gliff`, `tailscale ping` or `wl-copy`, it's checked against a strict pattern, and the user name for SSH is checked too. `tests/` covers this, including markup-shaped names.
+
+## What has and hasn't been verified
+
+- `tests/` covers `Model.js` (parsing, sorting, command building, input checks), the translations and the manifest, and runs in CI on every push.
+- Every panel state (connected, off, needs login, a large tailnet, expiring keys) has been looked at through the built-in demo data.
+- The Gliff button has been confirmed on a real machine.
+- Not yet tried on a real machine: the operator fix, the login flow, the SSH button, the keys and clicks of the copy chooser and details (only their commands were tried), and the latency sort with more than one machine answering.
+- Not covered by CI: the QML itself (no lint or offscreen tests yet) and right-to-left languages. See [TODO.md](TODO.md).
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `manifest.json` | Plugin id, version, settings and their defaults |
+| `Panel.qml` | The bar widget and its panel |
+| `Service.qml` | Talks to the `tailscale` CLI and holds the state |
+| `Model.js` | Pure parsing, sorting and command building, tested in `tests/` |
+| `OmascaleIcon.qml` | The bar icon |
+| `i18n/` | English and Portuguese strings |
+| `preview.png` | The screenshot above, also used by the plugin marketplace |
 
 ## Develop
 
