@@ -46,21 +46,25 @@ It complements Omarchy's built-in Tailscale widget (exit nodes, Taildrop and acc
 | Dependency | Why | Notes |
 | --- | --- | --- |
 | Omarchy (Quattro shell) | Hosts the plugin | Uses `Quickshell`, `Quickshell.Io` and `qs.Commons` |
-| `tailscale` CLI and a running `tailscaled` | Everything the panel shows and changes | Your user must be its operator: `sudo tailscale set --operator=$USER`. The panel can do this for you. |
+| `tailscale` CLI and a running `tailscaled` | Everything the panel shows and changes | Installed and logged in as usual for Tailscale on Omarchy |
 | `wl-copy` | Copy | Part of `wl-clipboard`, installed with Omarchy |
 | `gliff` | The Gliff action | Part of Omarchy, needed on both machines |
-| `pkexec` | Only the one-time operator fix | Asks for your password through polkit |
 
-Nothing else is bundled or downloaded: no binaries, no installer, no third-party code.
+Nothing else is bundled or downloaded: no binaries, no installer, no build step, no third-party code.
 
 ## Install
 
 ```bash
 omarchy plugin add https://github.com/augustobr1to/omascale --enable
-omarchy bar put augustobr1to.omascale --section right
 ```
 
+That's all: the plugin works as soon as it's enabled, with no setup before or after. Optionally, choose where it sits in the bar with `omarchy bar put augustobr1to.omascale --section right`.
+
 To get a newer version later: `omarchy plugin update augustobr1to.omascale`.
+
+### Optional: control Tailscale from the panel
+
+Status, machines, SSH, Gliff and copy work right away. Turning Tailscale on or off and changing preferences go through `tailscaled`, which accepts changes only from root or from the user set as its operator. If you installed Tailscale through Omarchy (`omarchy-install-service-tailscale`), you're the operator already. If not, the first change you make shows a button in the panel that sets it once, after a polkit password prompt. Nothing happens until you press it.
 
 ## Remove
 
@@ -68,7 +72,7 @@ To get a newer version later: `omarchy plugin update augustobr1to.omascale`.
 omarchy plugin remove augustobr1to.omascale
 ```
 
-This removes the plugin and its entry in the bar. Tailscale is left as it was: the operator setting, and any preference you changed from the panel (accept routes, tailnet DNS, shields up), stay set in `tailscaled`. Undo them with `sudo tailscale set --operator=` and `tailscale set --accept-routes=false` (and so on) if you want.
+This removes the plugin and its entry in the bar. Tailscale is left as it was: the operator setting, and any preference you changed from the panel (accept routes, tailnet DNS, shields up), stay set in `tailscaled`. Undo the preferences with `tailscale set --accept-routes=false` (and so on), and clear the operator with `tailscale set --operator=` as root, if you want.
 
 The Gliff button shows on a Linux machine whose host name contains "omarchy", or that you marked with `m`. Tailscale tells other machines only the OS and the host name, so Omascale can't detect Omarchy or Gliff by itself.
 
