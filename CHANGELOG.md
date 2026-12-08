@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Right-to-left languages (Arabic, Hebrew, Persian, Urdu): the machine rows and the labelled lines now mirror instead of overlapping. Widths come from the row rather than from positions, and labels are anchored to the leading edge.
+- A test keeps the panel free of explicit positions so this stays fixed.
+
 ## 1.2.0
 
 - The bar icon gets its badge when this machine's key is about to expire, and the tooltip says so.

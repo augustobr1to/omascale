@@ -375,8 +375,7 @@ Panel {
     iconComponent: Component {
       Item {
         OmascaleIcon {
-          x: (parent.width - width) / 2
-          y: (parent.height - height) / 2
+          anchors.centerIn: parent
           iconSize: button.iconSize
           color: omascale.barIconColor
           badgeColor: omascale.urgent
@@ -781,6 +780,7 @@ Panel {
 
       Text {
         id: osIcon
+        anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         textFormat: Text.PlainText
         text: omascale.osGlyph(block.peer.os)
@@ -794,7 +794,9 @@ Panel {
         anchors.left: osIcon.right
         anchors.leftMargin: Style.space(10)
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(0, Math.min(implicitWidth, actions.x - x - Style.space(8)))
+        // Widths come from the row, not from x, so right-to-left layouts
+        // (which mirror anchors) get the same room.
+        width: Math.max(0, Math.min(implicitWidth, parent.width - osIcon.width - Style.space(10) - actions.width - Style.space(8)))
         textFormat: Text.PlainText
         text: block.peer.name
         color: block.lit ? omascale.accent : omascale.foreground
@@ -809,7 +811,7 @@ Panel {
         anchors.left: nameText.right
         anchors.leftMargin: Style.space(8)
         anchors.baseline: nameText.baseline
-        width: Math.max(0, Math.min(implicitWidth, actions.x - x - Style.space(8)))
+        width: Math.max(0, Math.min(implicitWidth, parent.width - osIcon.width - Style.space(10) - nameText.width - Style.space(8) - actions.width - Style.space(8)))
         textFormat: Text.PlainText
         text: block.peer.ip
         color: omascale.dim
@@ -1070,6 +1072,7 @@ Panel {
 
     Text {
       id: rowLabel
+      anchors.left: parent.left
       width: parent.width * omascale.labelColumnRatio
       anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
